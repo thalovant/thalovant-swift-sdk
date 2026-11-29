@@ -2,9 +2,9 @@
 
 ## 2026-11-29: an ask the hub finishes without speaking (0.13.4)
 
-Ported thalovant-python-sdk #119. `ThalovantTimeoutError.kind` is `.noReply` only after `ovos.utterance.handled` (`ask`) or `hive.query.complete` (`query`) with no speech and no failure, and `HubSession` keeps its link on it. `no-reply-vectors.json` is vendored byte for byte and all six of its cases run in `NoReplyVectorTests`. `contracts/sdk-parity.json` holds the digests of the Python reference before and after #119.
+Ported thalovant-python-sdk #119. `ThalovantTimeoutError.kind` is `.noReply` only after `ovos.utterance.handled` (`ask`) or `hive.query.complete` (`query`) with no speech and no failure, and `HubSession` keeps its link on it. `ask` now records the handled turn's conversation state before it wakes the waiting call. `no-reply-vectors.json` is vendored byte for byte and all six of its cases run in `NoReplyVectorTests`. `contracts/sdk-parity.json` holds the digests of the Python reference before and after #119.
 
-Verification on Linux: `swift build` and `swift test` in the `swift:5.10` container, 512 tests, 0 failures; `swift build` and the runtime, session and vector suites in the `swift:6.3.3` container; the parity check against both references. Not verified on Apple platforms, with the WSS interoperability script, or against a live hub.
+Verification on Linux: `swift build` and `swift test` in the `swift:5.10` container, 513 tests, 0 failures; `swift build` and the runtime, session and vector suites in the `swift:6.3.3` container; the parity check against both references. Not verified on Apple platforms, with the WSS interoperability script, or against a live hub.
 
 Transparency Report: AI model Claude Sonnet 5.5; actions: ported the behaviour, wrote its tests, updated the version, changelog, README and parity file; oversight: PR review and CI.
 

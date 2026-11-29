@@ -136,6 +136,43 @@ final class NoReplyVectorTests: XCTestCase {
         XCTAssertEqual(ThalovantTimeoutError("A deadline.").kind, .other)
     }
 
+    /// Delivers `ovos.utterance.handled` while the conversation store is held,
+    /// and says how many bus handlers the ask still had after a moment. In one
+    /// synchronous function, so the lock is taken and released on one thread.
+    private func handlersWhileTheStoreIsHeld(_ sdk: ThalovantClient, _ fake: LinkFake) -> Int {
+        sdk.correlationLock.lock()
+        defer { sdk.correlationLock.unlock() }
+        Thread.detachNewThread {
+            fake.deliver(
+                ThalovantEvents.utteranceHandled,
+                context: ["request_id": "r", "session": ["session_id": "s", "response_mode": "converse"]])
+        }
+        Thread.sleep(forTimeInterval: 0.5)
+        return fake.busCount
+    }
+
+    func testTheHandledTurnIsRecordedBeforeNoReplyIsThrown() async throws {
+        let fake = LinkFake()
+        let sdk = try fakeClient(fake)
+        let ask = Task { try await sdk.ask("stop", timeout: 5, sessionId: "s", requestId: "r") }
+        defer { ask.cancel() }
+        try await eventually { fake.emitted.count == 1 }
+        // The ask removes its handler as it throws. It must not get there
+        // while what the turn said is still waiting to be recorded.
+        XCTAssertEqual(handlersWhileTheStoreIsHeld(sdk, fake), 1, "thrown before the turn was recorded")
+        do {
+            _ = try await ask.value
+            XCTFail("expected no reply")
+        } catch let error as ThalovantTimeoutError {
+            XCTAssertEqual(error.kind, .noReply)
+        }
+        // The link is kept, so the next ask carries what the silent turn said.
+        let next = Task { try await sdk.ask("again", timeout: 5, sessionId: "s", requestId: "n") }
+        defer { next.cancel() }
+        try await eventually { fake.emitted.count == 2 }
+        XCTAssertEqual(fake.emitted[1].context["session"]?["response_mode"], "converse")
+    }
+
     func testASessionKeepsItsLinkOnNoReplyAndDropsItOnATimeout() async throws {
         let fake = RuntimeFake()
         let connected = try fakeClient(fake)

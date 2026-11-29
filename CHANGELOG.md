@@ -6,7 +6,8 @@ An ask the hub finishes without speaking, which is how "stop" ends, is told apar
 
 - `ThalovantTimeoutError` gains `kind`: `.noReply` when the hub said the turn was over (`ovos.utterance.handled` for `ask`, `hive.query.complete` for `query`) with no speech and no failure, `.other` otherwise. Swift's SDK errors are value types, so this is a kind rather than a subtype: it is still a `ThalovantTimeoutError` with the same message, and existing handlers keep working.
 - `HubSession` keeps its link on `.noReply`, as on a refusal. Before, every such ask closed the hub connection, and the next call built another; whatever the hub sent in between was lost.
-- A deadline that passes before the hub says it finished is still a plain timeout (`.other`).
+- A hub that never says it finished is never `.noReply`. With no speech and no failure event, the deadline is still a plain timeout (`.other`).
+- `ask` records what a handled turn says about the conversation before it throws, so the next ask over the kept link carries it. It was already recorded, but the waiting ask could be woken first.
 - New shared cases, `Tests/ThalovantSDKTests/Fixtures/no-reply-vectors.json`, run by `NoReplyVectorTests`.
 
 ## 0.13.3

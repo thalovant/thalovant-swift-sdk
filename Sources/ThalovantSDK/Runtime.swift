@@ -133,8 +133,10 @@ extension ThalovantClient {
     /// Direct query/cascade exchange, strictly scoped by query id. Never automatically replayed.
     ///
     /// A query the hub completes (`hive.query.complete`) with no speech and no
-    /// failure throws `ThalovantTimeoutError` of kind `.noReply`; one it never
-    /// completes throws a `ThalovantTimeoutError` of kind `.other`.
+    /// failure throws `ThalovantTimeoutError` of kind `.noReply`. One it never
+    /// completes is never `.noReply`: `hive.policy.denied` or
+    /// `hive.query.timeout` still ends it with the speech or that failure, and
+    /// otherwise the deadline throws a `ThalovantTimeoutError` of kind `.other`.
     public func query(_ text: String, timeout: TimeInterval = 12, lang: String = "en-us", context: JSONObject = [:],
         sessionId: String? = nil, requestId: String? = nil, queryId: String? = nil
     ) async throws -> ThalovantReply {

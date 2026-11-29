@@ -770,8 +770,9 @@ public struct ThalovantTimeoutError: Error, CustomStringConvertible, LocalizedEr
     public var errorDescription: String? { message }
 
     public enum Kind: Equatable, Sendable {
-        /// A deadline passed before what was waited for happened. For an ask
-        /// or a query: the hub never said it had finished.
+        /// Every other timeout: a deadline passed before what was waited for
+        /// happened. For an ask, the hub never said it had finished, and there
+        /// was no speech and no failure to give instead.
         case other
         /// The hub finished an ask (`ovos.utterance.handled`) or a query
         /// (`hive.query.complete`) with no speech and no failure. The link is

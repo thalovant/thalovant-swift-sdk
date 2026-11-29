@@ -161,7 +161,8 @@ text of each is in the git history of this file.
 - A turn that ends in silence, as "stop" does: when the hub finishes an `ask`
   or a `query` with no speech and no failure, the SDK throws
   `ThalovantTimeoutError` with `kind == .noReply`, and a `HubSession` keeps its
-  link. A hub that never says it finished is kind `.other`:
+  link. A hub that never says it finished is never `.noReply`; with no speech
+  and no failure, the deadline is a plain timeout, kind `.other`:
 
   ```swift
   do {

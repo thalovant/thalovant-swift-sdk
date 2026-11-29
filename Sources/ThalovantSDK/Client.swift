@@ -33,7 +33,8 @@ public final class ThalovantClient: @unchecked Sendable {
     let transport: any HiveMindBusTransport
     private let replySettle: TimeInterval
     private let emptyReplyWait: TimeInterval
-    private let correlationLock = NSLock()
+    // Internal so a test can hold it and see what waits for it.
+    let correlationLock = NSLock()
     private var activeAskIDs = Set<String>()
     private var activeQueryIDs = Set<String>()
     /// When each fire-and-forget utterance went out; see `utterancesInFlight()`.
@@ -408,7 +409,9 @@ public final class ThalovantClient: @unchecked Sendable {
     ///
     /// A request the hub marks handled with no speech and no failure, as a
     /// "stop" ends, throws `ThalovantTimeoutError` of kind `.noReply`. A hub
-    /// that never says it finished throws one of kind `.other`.
+    /// that never says it finished is never `.noReply`: speech or a failure
+    /// event still gives the reply or that failure, and with neither the
+    /// deadline throws a `ThalovantTimeoutError` of kind `.other`.
     public func ask(
         _ text: String,
         timeout: TimeInterval = 12,
@@ -446,9 +449,10 @@ public final class ThalovantClient: @unchecked Sendable {
         let state = AskState(utterancesInFlight: { [weak self] in self?.utterancesInFlight() ?? (1, 0, 0) })
         let handlerId = transport.addBusHandler { [weak self] payload in
             guard let event = ThalovantEvent.fromBusPayload(payload) else { return }
-            state.process(event, requestId: requestId)
             // The end of the turn is the one place a hub states what the
             // conversation now is, and it keeps none of it for a named session.
+            // Recorded before `process` wakes the ask: a turn with nothing said
+            // throws, the link is kept, and the next ask must carry this.
             if event.name == ThalovantEvents.utteranceHandled, event.requestId == requestId {
                 var session: [String: JSONValue]?
                 if case .object(let existing)? = event.context["session"] { session = existing }
@@ -464,6 +468,7 @@ public final class ThalovantClient: @unchecked Sendable {
                 }
                 self?.rememberConversation(keys, session: session)
             }
+            state.process(event, requestId: requestId)
         }
         defer { transport.removeBusHandler(handlerId) }
 
