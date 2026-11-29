@@ -131,6 +131,10 @@ extension ThalovantClient {
     }
 
     /// Direct query/cascade exchange, strictly scoped by query id. Never automatically replayed.
+    ///
+    /// A query the hub completes (`hive.query.complete`) with no speech and no
+    /// failure throws `ThalovantTimeoutError` of kind `.noReply`; one it never
+    /// completes throws a `ThalovantTimeoutError` of kind `.other`.
     public func query(_ text: String, timeout: TimeInterval = 12, lang: String = "en-us", context: JSONObject = [:],
         sessionId: String? = nil, requestId: String? = nil, queryId: String? = nil
     ) async throws -> ThalovantReply {
@@ -221,6 +225,7 @@ private final class RuntimeQueryState: @unchecked Sendable {
     private var events: [ThalovantEvent] = [], fragments: [String] = []
     private var mediaBudget = ReplyMediaBudget()
     private var failure: ThalovantEvent?, complete = false
+    private var hubFinished = false
     private var responseSessionId: String?
     func ready() { progressGate.open() }
     func failOperation(_ error: Error) {
@@ -233,7 +238,7 @@ private final class RuntimeQueryState: @unchecked Sendable {
         lock.locked {
             guard !complete && mediaBudget.accept(event) else { return }; events.append(event)
             if responseSessionId == nil, let session = event.sessionId, !session.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { responseSessionId = session }
-            if event.name == "hive.query.complete" { complete = true; gate.open(); progressGate.open() }
+            if event.name == "hive.query.complete" { complete = true; hubFinished = true; gate.open(); progressGate.open() }
             else if [ThalovantEvents.speak, ThalovantEvents.ovosUtteranceSpeak].contains(event.name) {
                 let fragment = event.text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
                 if !fragment.isEmpty && fragments.last != fragment { fragments.append(fragment) }
@@ -246,7 +251,9 @@ private final class RuntimeQueryState: @unchecked Sendable {
         try lock.locked {
             if fragments.isEmpty {
                 if let failure { throw ThalovantRuntimeError("Hub reported \(failure.name).") }
-                throw ThalovantTimeoutError("Hub completed the query without a speak reply.")
+                // Only `hive.query.complete` says the hub finished.
+                guard hubFinished else { throw ThalovantTimeoutError("Hub did not complete the query in time.") }
+                throw ThalovantTimeoutError("Hub completed the query without a speak reply.", kind: .noReply)
             }
             let terminalFailure = failure.flatMap { [ThalovantEvents.policyDenied, ThalovantEvents.queryTimeout].contains($0.name) ? $0 : nil }
             return ThalovantReply(text: fragments.joined(separator: " "), displayText: stripSsml(fragments.joined(separator: " ")), utterances: fragments, handled: terminalFailure == nil, ok: terminalFailure == nil,

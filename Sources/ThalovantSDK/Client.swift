@@ -405,6 +405,10 @@ public final class ThalovantClient: @unchecked Sendable {
 
     /// Sends an utterance and aggregates the correlated `speak` replies into a
     /// single `ThalovantReply`, using the request id for correlation.
+    ///
+    /// A request the hub marks handled with no speech and no failure, as a
+    /// "stop" ends, throws `ThalovantTimeoutError` of kind `.noReply`. A hub
+    /// that never says it finished throws one of kind `.other`.
     public func ask(
         _ text: String,
         timeout: TimeInterval = 12,
@@ -506,8 +510,14 @@ public final class ThalovantClient: @unchecked Sendable {
         // even a fallback) arrived; a reply means a fallback recovered the turn.
         let effectiveFailure = final.failureEvent ?? (final.fragments.isEmpty ? final.softFailureEvent : nil)
         if effectiveFailure == nil && final.fragments.isEmpty {
+            // Only the hub can say the turn is over. A deadline that passes
+            // ends the collection too, and that is a hub that never answered.
+            guard final.hubFinished else {
+                throw ThalovantTimeoutError("Hub did not finish handling the utterance within the request budget.")
+            }
             throw ThalovantTimeoutError(
-                "Hub handled the utterance but did not emit a speak reply within \(Int(emptyReplyWait * 1000))ms."
+                "Hub handled the utterance but did not emit a speak reply within \(Int(emptyReplyWait * 1000))ms.",
+                kind: .noReply
             )
         }
         if let failure = effectiveFailure, final.fragments.isEmpty {
@@ -608,6 +618,9 @@ final class AskState: @unchecked Sendable {
         let failureEvent: ThalovantEvent?
         let softFailureEvent: ThalovantEvent?
         let handled: Bool
+        /// The hub itself said the turn is over (`ovos.utterance.handled`).
+        /// `handled` is also set by a failure that ends the collection.
+        let hubFinished: Bool
         let operationFailure: Error?
         let responseSessionId: String?
         let firstSpeechAt: TimeInterval?
@@ -625,6 +638,7 @@ final class AskState: @unchecked Sendable {
     // period for a fallback skill to answer. Only surfaced if no reply arrives.
     private var softFailureEvent: ThalovantEvent?
     private var handled = false
+    private var hubFinished = false
     private var firstSpeechAt: TimeInterval?, emptyStartedAt: TimeInterval?
     private var operationFailure: Error?
     private var responseSessionId: String?
@@ -638,7 +652,7 @@ final class AskState: @unchecked Sendable {
     func snapshot() -> Snapshot {
         lock.lock()
         defer { lock.unlock() }
-        return Snapshot(fragments: fragments, events: events, failureEvent: failureEvent, softFailureEvent: softFailureEvent, handled: handled, operationFailure: operationFailure, responseSessionId: responseSessionId, firstSpeechAt: firstSpeechAt, emptyStartedAt: emptyStartedAt, droppedMedia: mediaBudget.dropped)
+        return Snapshot(fragments: fragments, events: events, failureEvent: failureEvent, softFailureEvent: softFailureEvent, handled: handled, hubFinished: hubFinished, operationFailure: operationFailure, responseSessionId: responseSessionId, firstSpeechAt: firstSpeechAt, emptyStartedAt: emptyStartedAt, droppedMedia: mediaBudget.dropped)
     }
 
     /// Correlation rule (mirrors the Node SDK): only events carrying the
@@ -676,7 +690,7 @@ final class AskState: @unchecked Sendable {
             }
         case ThalovantEvents.utteranceHandled:
             if emptyStartedAt == nil { emptyStartedAt = ProcessInfo.processInfo.systemUptime }
-            events.append(event); handled = true; progressGate.open()
+            events.append(event); handled = true; hubFinished = true; progressGate.open()
         case ThalovantEvents.intentFailure, ThalovantEvents.intentUnmatched:
             if emptyStartedAt == nil { emptyStartedAt = ProcessInfo.processInfo.systemUptime }
             events.append(event); softFailureEvent = event; handled = true; progressGate.open()

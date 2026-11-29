@@ -3,7 +3,7 @@
     "api-errors": {
       "implementation": {
         "Sources/ThalovantSDK/ControlPlane.swift": "d9472d711e24c61777784ab41af0891e989d0951a74c2e3ed42976792524c9fe",
-        "Sources/ThalovantSDK/Errors.swift": "2862681a557458c453b104c81dc4f24567096270578e60cb1e1fc797fadfb0d2"
+        "Sources/ThalovantSDK/Errors.swift": "2b19c036a1b49a60a98a43be314d3bca305e4f5bd02bd4870007c9aa78c3427e"
       },
       "reason": "ThalovantApiError.httpFailure in Sources/ThalovantSDK/Errors.swift, which every non-2xx answer ThalovantControlPlane.requestData receives goes through, parses the body once into problem, errorCode and the whole detail, and leaves the bounded message as it was. Run against the shared api-error vectors, each served through URLSession by a URLProtocol with its exact status, Content-Type and body and read back from getHub.",
       "status": "required",
@@ -18,7 +18,7 @@
     },
     "binary": {
       "implementation": {
-        "Sources/ThalovantSDK/Client.swift": "4b626d07325342efe07b04e70b7e0e2ea620f818e052ce8896072e219ce067b6",
+        "Sources/ThalovantSDK/Client.swift": "bd671d46531d5a8814adf2691ab6985ab5b06db00f1d1e307043c8bc9432db5b",
         "Sources/ThalovantSDK/HiveBinary.swift": "c6a8f509c02bfb510abe635aea550162e0c50dc042f9eb06107455f25730a29b",
         "Sources/ThalovantSDK/Transport.swift": "2e6a8d2a27e3b650edc92a667ef767c3104a1202fba6e5d1e84e9fce9abec45a",
         "Sources/ThalovantSDK/Wire.swift": "b3f7226d394d092413d48a571399da8ad1e0cf587911f0f39f71c04df69a5a30"
@@ -39,7 +39,7 @@
         "Sources/ThalovantSDK/BrowserLogin.swift": "f7ab5fdcb56fc0bd224b0c4308744c454f7e3260ec3f8782a7aa6becec56d404",
         "Sources/ThalovantSDK/ControlPlane.swift": "d9472d711e24c61777784ab41af0891e989d0951a74c2e3ed42976792524c9fe",
         "Sources/ThalovantSDK/DeviceLogin.swift": "1c904c029e7f88bd18d882d3f343dcbe47c37309c8289408bb24c8f3b9b03f5d",
-        "Sources/ThalovantSDK/Errors.swift": "2862681a557458c453b104c81dc4f24567096270578e60cb1e1fc797fadfb0d2",
+        "Sources/ThalovantSDK/Errors.swift": "2b19c036a1b49a60a98a43be314d3bca305e4f5bd02bd4870007c9aa78c3427e",
         "Sources/ThalovantSDK/Loopback.swift": "29c5908f899fb248dafc03bdf0afb9f24d113f7c23d1bd06241c8a8d66fff377",
         "Sources/ThalovantSDK/NativeSignIn.swift": "3da3c6377d60ead11dfeaaf1297f728de23ca3dd20eaa35d6406c696dab383c7"
       },
@@ -67,7 +67,7 @@
       "implementation": {
         "Sources/ThalovantSDK/Connections.swift": "d18d64d9ded610ce7ce96a9c6081f08ae94ef401d7953c3435ec7cd882814025",
         "Sources/ThalovantSDK/ControlPlane.swift": "d9472d711e24c61777784ab41af0891e989d0951a74c2e3ed42976792524c9fe",
-        "Sources/ThalovantSDK/Errors.swift": "2862681a557458c453b104c81dc4f24567096270578e60cb1e1fc797fadfb0d2",
+        "Sources/ThalovantSDK/Errors.swift": "2b19c036a1b49a60a98a43be314d3bca305e4f5bd02bd4870007c9aa78c3427e",
         "Sources/ThalovantSDK/Operations.swift": "557598775ec13151c58cf3328ac15270de16f15c4f376226d843ad23447c789e"
       },
       "reason": "waitForAdmission in Sources/ThalovantSDK/Connections.swift: ready, 404 and no operation are admitted; a 5xx is ridden out, and a 429 for ThalovantApiError.retryAfterSeconds (body, then Retry-After, then RateLimit-Reset); every read is bounded by the deadline and every wait measured on the monotonic clock. failed and timed_out throw ThalovantAdmissionFailedError(errorCode:), any other refusal of the wait the same with the API's answer as apiError; 401/403 pass through as the .auth ThalovantApiError and an API out of reach as .unreachable. The deadline throws ThalovantAdmissionTimeoutError, which conforms to both ThalovantConnectionFailure and ThalovantTimeoutFailure -- Swift's errors are value types, so the two protocols are how it is both -- and ends 'it may still admit it later.'. A links.self on another origin (scheme, host, default-spelled port) is refused unfetched. Run against the shared connection-admission vectors over URLSession, with scripted headers and a real closed loopback port.",
@@ -85,7 +85,7 @@
       "implementation": {
         "Sources/ThalovantSDK/Connections.swift": "d18d64d9ded610ce7ce96a9c6081f08ae94ef401d7953c3435ec7cd882814025",
         "Sources/ThalovantSDK/ControlPlane.swift": "d9472d711e24c61777784ab41af0891e989d0951a74c2e3ed42976792524c9fe",
-        "Sources/ThalovantSDK/Errors.swift": "2862681a557458c453b104c81dc4f24567096270578e60cb1e1fc797fadfb0d2"
+        "Sources/ThalovantSDK/Errors.swift": "2b19c036a1b49a60a98a43be314d3bca305e4f5bd02bd4870007c9aa78c3427e"
       },
       "reason": "CreateClientIdentityOptions(connectionType:) sends spec.connection_type; createClientIdentity in Sources/ThalovantSDK/ControlPlane.swift checks the echo and, through requireConnectionType in Sources/ThalovantSDK/Connections.swift, deletes a connection made of another kind before failing. Refusals are ThalovantApiError told apart by kind (.unsupportedConnectionType -- a 422 naming the field in its detail, code, or a validation error's loc or msg, never the echoed input -- .plan, .alreadyLinked(clientId:), .auth), read in Sources/ThalovantSDK/Errors.swift. deleteClient reads the etag first, retries once on 412 and counts 404 as deleted. Run against the shared connection-kinds vectors over URLSession.",
       "status": "required",
@@ -101,7 +101,7 @@
     "connector-connections": {
       "implementation": {
         "Sources/ThalovantSDK/ControlPlane.swift": "d9472d711e24c61777784ab41af0891e989d0951a74c2e3ed42976792524c9fe",
-        "Sources/ThalovantSDK/Errors.swift": "2862681a557458c453b104c81dc4f24567096270578e60cb1e1fc797fadfb0d2"
+        "Sources/ThalovantSDK/Errors.swift": "2b19c036a1b49a60a98a43be314d3bca305e4f5bd02bd4870007c9aa78c3427e"
       },
       "reason": "connectorConnectionType (\"connector\") sits beside homeAssistantConnectionType in Sources/ThalovantSDK/ControlPlane.swift. createClientIdentity reads the create answer with its response headers; an answer carrying Idempotent-Replayed: true or a replay object with code idempotent_replay throws ThalovantCredentialsNotReplayedError (the resource with its secrets removed, never an identity the SDK made up), while an answer without credentials that is not a replay keeps the old locally generated fallback. BootstrapIdentityResult exposes replayed, serves and servesWarning. Refusals stay ThalovantApiError, told apart by kind from status and code read at the top of the problem or inside an object detail, in Sources/ThalovantSDK/Errors.swift: connection_type_unavailable, _unknown and _ambiguous are .unsupportedConnectionType (existing handlers keep working; reason and known read the members), and .connectorsInvalid, .ownerOnlyBesideLink(linkClientId:), .hubScaleOutBreaksLinks, .idempotencyKeySpent and .privateHubOnly are new; ConnectionProblemCode exports the codes and an unlisted code stays .other. Every case is additive and holds against an API without the behaviour. No shared vectors: the cases are this port's own.",
       "status": "required",
@@ -127,7 +127,7 @@
     },
     "conversation": {
       "implementation": {
-        "Sources/ThalovantSDK/Client.swift": "4b626d07325342efe07b04e70b7e0e2ea620f818e052ce8896072e219ce067b6",
+        "Sources/ThalovantSDK/Client.swift": "bd671d46531d5a8814adf2691ab6985ab5b06db00f1d1e307043c8bc9432db5b",
         "Sources/ThalovantSDK/Events.swift": "75e1ca4abbf2a92af90af7a1eee6d35ea5d8442dde21454dd658500d5fb2c220"
       },
       "reason": "carryConversation and the client's per-session memory, run against the shared conversation vectors.",
@@ -144,7 +144,7 @@
       "implementation": {
         "Sources/ThalovantSDK/ControlPlane.swift": "d9472d711e24c61777784ab41af0891e989d0951a74c2e3ed42976792524c9fe",
         "Sources/ThalovantSDK/DeviceLogin.swift": "1c904c029e7f88bd18d882d3f343dcbe47c37309c8289408bb24c8f3b9b03f5d",
-        "Sources/ThalovantSDK/Errors.swift": "2862681a557458c453b104c81dc4f24567096270578e60cb1e1fc797fadfb0d2",
+        "Sources/ThalovantSDK/Errors.swift": "2b19c036a1b49a60a98a43be314d3bca305e4f5bd02bd4870007c9aa78c3427e",
         "Sources/ThalovantSDK/NativeSignIn.swift": "3da3c6377d60ead11dfeaaf1297f728de23ca3dd20eaa35d6406c696dab383c7"
       },
       "reason": "beginDeviceLogin, pollDeviceLogin and revokeApiToken in Sources/ThalovantSDK/DeviceLogin.swift, with the per-code interval kept on ThalovantControlPlane and tokenId set by every sign-in from its own answer (keepSignIn in ControlPlane.swift, used by login and by completeNativeSignIn in NativeSignIn.swift). An empty scope list is left out. A poll that is not approved throws ThalovantApiError with kind .deviceLoginPending(interval:), .deviceLoginExpired or .deviceLoginDenied, so every api-errors field stays on it and an existing catch still matches; revoking the token in use is idempotent (a 401 counts as revoked). loginWithBrowser runs on the same steps and still throws ThalovantDeviceLoginError. Run against the shared device-login vectors over URLSession, each exchange served and checked by a URLProtocol. Since 0.10.1: beginDeviceLogin(scopes:clientName:clientId:) and DeviceLoginOptions.clientId send client_id when given (homeAssistantClientId is Home Assistant's), and describeDeviceLogin(userCode:) reads GET /v1/auth/device/codes/{user_code} into DeviceLoginRequest, clientVerified only with a clientId. Since 0.12.0: loginWithBrowser runs through deviceLogin(options:launch:), which interactiveLogin also uses with its opener; device login's shapes, defaults, messages and behaviour are unchanged.",
@@ -161,11 +161,11 @@
     },
     "home-link": {
       "implementation": {
-        "Sources/ThalovantSDK/Errors.swift": "2862681a557458c453b104c81dc4f24567096270578e60cb1e1fc797fadfb0d2",
+        "Sources/ThalovantSDK/Errors.swift": "2b19c036a1b49a60a98a43be314d3bca305e4f5bd02bd4870007c9aa78c3427e",
         "Sources/ThalovantSDK/Events.swift": "75e1ca4abbf2a92af90af7a1eee6d35ea5d8442dde21454dd658500d5fb2c220",
         "Sources/ThalovantSDK/HomeLink.swift": "290b7e4b5d5ddd77f0d6c9671b5d7c3e9c28fe11cbe74a0f2e3db3e29d91be8f",
         "Sources/ThalovantSDK/Noise.swift": "9a108cd539762a5eca5261c8253393f63a57d53928fb470478c17b1e3648af87",
-        "Sources/ThalovantSDK/Session.swift": "9db8f90339b58dbd400e04052c014e2fa7908c0b5f6679bc3dd69a460b00bf39",
+        "Sources/ThalovantSDK/Session.swift": "d877132dba250999df4ebcc65d94ca58946021a65a0ad624062297de629331b3",
         "Sources/ThalovantSDK/Transport.swift": "2e6a8d2a27e3b650edc92a667ef767c3104a1202fba6e5d1e84e9fce9abec45a"
       },
       "reason": "Sources/ThalovantSDK/HomeLink.swift: replyContext (no destination without a source), ThalovantClient.reply, HomeRequest, HomeAnswer, plainSpeech (stripSsml in Events.swift for real markup only, the portable reference set, Unicode White_Space) and answerHomeRequest(s), bounded by the hub's 10 s from arrival: the handler runs on a task of its own raced against its deadline, the answer goes out then whatever the handler does, and a reply that cannot go out in time is withdrawn. Keeping the link: LinkSupervisor and HubSession.run() in Session.swift; LinkLifetime.closeRefuses and the socket seam in Transport.swift, which reads refusals (1000/1005/1008 during the handshake or within 750 ms, a code up to 250 ms late, a 401/403 upgrade) as ThalovantConnectionError kind .refused and follows a failed KK with one XX attempt inside the same connect; NoiseNegotiator in Noise.swift tells a wrong password (.refused) from a changed hub key (.keyChanged). Run against the shared home-link vectors through the real reply path, and against link-keeping-vectors.json: close and supervise as pure functions, handshake through HiveMindWSSTransport against an in-memory hub that records the Noise patterns. Since 0.10.1: a frame that decrypts after the handshake -- JSON, WIRE-1 binary, a chunk, the hub's HELLO -- makes a later close a drop (LinkLifetime.heardAuthenticatedFrame); a refusal as an XX handshake ends is the hub refusing the client's own key, still kind .refused but with clientKeyRejected, keyFolder and otherKeyFolder set, and after KK a plain refusal; LinkSupervisor gives up on it at once, reported by giveUpReason beside LinkDecision.giveUp(.refused), since neither public enum can take a case without breaking an exhaustive switch. The handshake cases run as a kept link connects: the handshake, then the settle window. The queued cases hold a real link's send path with another frame.",
@@ -233,7 +233,7 @@
     },
     "mesh": {
       "implementation": {
-        "Sources/ThalovantSDK/Client.swift": "4b626d07325342efe07b04e70b7e0e2ea620f818e052ce8896072e219ce067b6",
+        "Sources/ThalovantSDK/Client.swift": "bd671d46531d5a8814adf2691ab6985ab5b06db00f1d1e307043c8bc9432db5b",
         "Sources/ThalovantSDK/Events.swift": "75e1ca4abbf2a92af90af7a1eee6d35ea5d8442dde21454dd658500d5fb2c220"
       },
       "reason": "onHive over the five hive kinds, and propagate/escalate/broadcast. Run against the shared mesh vectors.",
@@ -248,26 +248,31 @@
     },
     "refusal": {
       "implementation": {
-        "Sources/ThalovantSDK/Client.swift": "4b626d07325342efe07b04e70b7e0e2ea620f818e052ce8896072e219ce067b6",
-        "Sources/ThalovantSDK/Errors.swift": "2862681a557458c453b104c81dc4f24567096270578e60cb1e1fc797fadfb0d2",
-        "Sources/ThalovantSDK/Refusal.swift": "7dbd2c77f3cc8286d34fccc272ba8b57d721a66070628373af860aa783082335"
+        "Sources/ThalovantSDK/Client.swift": "bd671d46531d5a8814adf2691ab6985ab5b06db00f1d1e307043c8bc9432db5b",
+        "Sources/ThalovantSDK/Errors.swift": "2b19c036a1b49a60a98a43be314d3bca305e4f5bd02bd4870007c9aa78c3427e",
+        "Sources/ThalovantSDK/Refusal.swift": "7dbd2c77f3cc8286d34fccc272ba8b57d721a66070628373af860aa783082335",
+        "Sources/ThalovantSDK/Runtime.swift": "519068d2492f2ea95e48c04b83da5b86ecc05c8381653085122a405b7e2c7b0b",
+        "Sources/ThalovantSDK/Session.swift": "d877132dba250999df4ebcc65d94ca58946021a65a0ad624062297de629331b3"
       },
-      "reason": "Refusal.belongsToAsk() and Refusal.error(for:) in Sources/ThalovantSDK/Refusal.swift, applied by AskState.process() and ask() in Client.swift, which counts asks, queries and fire-and-forget utterances inside the shared grace window -- recorded once connected and immediately before the publish, and kept when that publish throws. ThalovantPolicyDeniedError carries quota and ThalovantUnansweredError is new; Swift's SDK errors are distinct value types, so a caller that wants every hard failure catches both. Run against the shared refusal vectors.",
+      "reason": "Refusal.belongsToAsk() and Refusal.error(for:) in Sources/ThalovantSDK/Refusal.swift, applied by AskState.process() and ask() in Client.swift, which counts asks, queries and fire-and-forget utterances inside the shared grace window -- recorded once connected and immediately before the publish, and kept when that publish throws. ThalovantPolicyDeniedError carries quota and ThalovantUnansweredError is new; Swift's SDK errors are distinct value types, so a caller that wants every hard failure catches both. Run against the shared refusal vectors. An ask the hub finishes without speaking is a ThalovantTimeoutError of kind .noReply (Swift's errors are value types, so a kind rather than a subtype): thrown by ask() in Client.swift only after ovos.utterance.handled and by query() in Runtime.swift only after hive.query.complete, with no speech and no failure; HubSession in Session.swift keeps its link on it; a deadline before the hub says it finished stays kind .other. Every case of the shared no-reply vectors runs in NoReplyVectorTests.",
       "status": "required",
       "tests": {
         "Tests/ThalovantSDKTests/Fixtures/refusal-vectors.json": "6b0f4128f1cc9fd8a54944410ce93c6515bac6cde9257284e313a4fea825bfcb",
         "Tests/ThalovantSDKTests/RefusalVectorTests.swift": "d401f12a5f854d64bbec46ea7d45ca4de1cf7e1f9f0881bc755f1ff5b43d2f59",
-        "Tests/ThalovantSDKTests/RuntimeTests.swift": "ca22aac58b7543e853e531a21636f383438bdf19bf4dea7664fd5ad058b021b2"
+        "Tests/ThalovantSDKTests/RuntimeTests.swift": "ca22aac58b7543e853e531a21636f383438bdf19bf4dea7664fd5ad058b021b2",
+        "Tests/ThalovantSDKTests/NoReplyVectorTests.swift": "4bbfab9ef41e63fa75f2a7c16f5f51929d4e8c4ced4faf0df17b20870b773229",
+        "Tests/ThalovantSDKTests/Fixtures/no-reply-vectors.json": "d6e62f5e84b523caf10e74003e82d9e99e284ddee047ebe06cd11de6852c0934"
       },
       "vectors": {
-        "refusal-vectors.json": "Tests/ThalovantSDKTests/Fixtures/refusal-vectors.json"
+        "refusal-vectors.json": "Tests/ThalovantSDKTests/Fixtures/refusal-vectors.json",
+        "no-reply-vectors.json": "Tests/ThalovantSDKTests/Fixtures/no-reply-vectors.json"
       }
     },
     "runtime": {
       "implementation": {
         "Sources/ThalovantSDK/Events.swift": "75e1ca4abbf2a92af90af7a1eee6d35ea5d8442dde21454dd658500d5fb2c220",
         "Sources/ThalovantSDK/Intents.swift": "e6ecce6eed5dd4cdc12a2a22b78d9eeaef779e5b2c5411f962ccdc1dc88b3395",
-        "Sources/ThalovantSDK/Runtime.swift": "bf3854d449b403be29c750fc3c8b8ea73f8d4624c2396ad82394d8bf78af81de",
+        "Sources/ThalovantSDK/Runtime.swift": "519068d2492f2ea95e48c04b83da5b86ecc05c8381653085122a405b7e2c7b0b",
         "Sources/ThalovantSDK/Transport.swift": "2e6a8d2a27e3b650edc92a667ef767c3104a1202fba6e5d1e84e9fce9abec45a"
       },
       "reason": "Applicable public behavior is implemented and exercised by the named regression suites and shared fixtures. HiveMind #251/#252 only changes the Python upstream client dispatcher; this consumer uses native single-dispatch transports (MCP delegates to the Node SDK), or caller-owned frame parsing in embedded C. No Python HiveMind bus dependency or slave-protocol reinjection exists here. Python now requires fixed upstream 1.1.9a1 and removes its identity-based suppression; equal independent native frames remain distinct. Reply claim metadata follows the Python string-ID contract, with first-seen ordering, case-sensitive fallback stages and legacy unstamped success. Invalid non-string stamps are ignored. Embedded C exposes bounded extraction and claim classification while its caller retains ordered IDs. Since 0.9.2: a skill's own speak event may set data.meta[thalovantClaimedMetaKey] (ThalovantEvents.thalovantClaimedMetaKey, \"thalovant_claimed\") to the literal true to positively assert it genuinely answered from the shared fallback tier; ThalovantReply.claimed checks this across events first, still after the ok/handled/no-failure gate, so it can turn a would-be false into true but never rescue a failed or unhandled reply, and any other value or a missing key is inert. Additive: an unstamped reply is judged exactly as before. The check is scoped to the skill's own speak event only -- [ThalovantEvents.speak, ThalovantEvents.ovosUtteranceSpeak], never the wider mediaEvents set (which also includes a skill sound clip with no meaning as a claim) and never any other correlated event this reply happens to carry (e.g. ovos.utterance.handled); the reference digest moved to 841f3bbeec23 after CodeRabbit caught the original unscoped scan on the embedded-C and Node ports. Since 0.9.7 (Intents.swift, IntentInventoryTests.swift): with nearest on, a language whose own listing and usual form carry no enabled template row asks ovos.intent.list once per inventory with no lang key and lists in nearestHubLanguage(asked, listed:, hubLang: reply context.session.lang) -- same language, then the hub's own, then most template rows, first listed on a tie -- recorded in listedIn, one key per language, failures leave the result unchanged. Fallbacks come from ovos.skills.list rows declaring the fallback capability in the default session (absent, empty or \"default\"), sorted and de-duplicated within 1.5 s, unknown kept apart from known-empty; ovos.skills.fallback.list is no longer sent and HubFallback.priority is Int? and always nil.",
@@ -285,7 +290,7 @@
     },
     "session": {
       "implementation": {
-        "Sources/ThalovantSDK/Session.swift": "9db8f90339b58dbd400e04052c014e2fa7908c0b5f6679bc3dd69a460b00bf39"
+        "Sources/ThalovantSDK/Session.swift": "d877132dba250999df4ebcc65d94ca58946021a65a0ad624062297de629331b3"
       },
       "reason": "Applicable public behavior is implemented and exercised by the named regression suites and shared fixtures. The connected-client factory owns failed connection cleanup; Python performs that dial internally and retains failed retirement before replacement.",
       "status": "required",
@@ -327,7 +332,8 @@
     "a0722fec2c5404d1b822e17b9da787370ad7630026c85c25d02f10dc66e8d003",
     "8687c8429e2827ce098a22bfcdeee6545b8bfdf4a18d2ff4c1371eeb477b487c",
     "45c675d3175249f07bc73589f88f049c8dbec34f0064515c8b176d5ef03c89fd",
-    "5a17762611ba15c973d9561fafae4136ee77dbde90be8997a190074164965975"
+    "5a17762611ba15c973d9561fafae4136ee77dbde90be8997a190074164965975",
+    "e757f99ad11ec192bb699dbdd0a59cf882b9f5446fefb41341410481038063dd"
   ],
   "schema_version": 1
 }

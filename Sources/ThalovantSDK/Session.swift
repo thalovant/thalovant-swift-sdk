@@ -547,7 +547,10 @@ public final class HubSession: @unchecked Sendable {
     let connected = try await ensure()
     do { return try await operation(connected) } catch {
       let withdrawn = keepOnCancel && error is CancellationError
-      if !withdrawn && !(error is ThalovantRuntimeError) && !(error is ThalovantPolicyDeniedError) {
+      // A refusal, or a request finished with nothing said, is the hub
+      // answering: the link is live.
+      let silent = (error as? ThalovantTimeoutError)?.kind == .noReply
+      if !withdrawn && !silent && !(error is ThalovantRuntimeError) && !(error is ThalovantPolicyDeniedError) {
         await drop()
       }
       throw error
