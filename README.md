@@ -37,7 +37,7 @@ Add the package to your `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/thalovant/thalovant-swift-sdk", from: "0.13.3"),
+    .package(url: "https://github.com/thalovant/thalovant-swift-sdk", from: "0.13.4"),
 ]
 ```
 
@@ -158,6 +158,19 @@ text of each is in the git history of this file.
 - Transport security: HiveMind v3 Noise (`XXpsk2`, then `KKpsk0` once both
   peers are pinned). Client keys and hub pins are kept by `ThalovantFileNoiseStore`
   (or your own `ThalovantNoiseStore`) and must survive restarts.
+- A turn that ends in silence, as "stop" does: when the hub finishes an `ask`
+  or a `query` with no speech and no failure, the SDK throws
+  `ThalovantTimeoutError` with `kind == .noReply`, and a `HubSession` keeps its
+  link. A hub that never says it finished is never `.noReply`; with no speech
+  and no failure, the deadline is a plain timeout, kind `.other`:
+
+  ```swift
+  do {
+      _ = try await session.ask("stop")
+  } catch let error as ThalovantTimeoutError where error.kind == .noReply {
+      // The hub did it and had nothing to say.
+  }
+  ```
 - Home Assistant link: `HubSession.answerHomeRequests` answers
   `thalovant.home.request` with `thalovant.home.response`.
 - Workspace analytics: `ThalovantControlPlane.analyticsOverview`.

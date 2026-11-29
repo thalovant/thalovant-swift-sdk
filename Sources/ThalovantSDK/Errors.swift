@@ -753,11 +753,32 @@ public struct ThalovantUnansweredError: Error, Equatable, CustomStringConvertibl
 }
 
 /// The hub did not respond within the allotted time.
+///
+/// `kind` tells apart the one case where the hub did answer: `.noReply`, a
+/// request the hub finished without speaking, as a "stop" or a command that
+/// only acts ends. It is still this type, so a `catch let error as
+/// ThalovantTimeoutError` written before `kind` existed matches it.
 public struct ThalovantTimeoutError: Error, CustomStringConvertible, LocalizedError {
     public let message: String
-    public init(_ message: String) { self.message = message }
+    public let kind: Kind
+    public init(_ message: String) { self.init(message, kind: .other) }
+    public init(_ message: String, kind: Kind) {
+        self.message = message
+        self.kind = kind
+    }
     public var description: String { message }
     public var errorDescription: String? { message }
+
+    public enum Kind: Equatable, Sendable {
+        /// Every other timeout: a deadline passed before what was waited for
+        /// happened. For an ask, the hub never said it had finished, and there
+        /// was no speech and no failure to give instead.
+        case other
+        /// The hub finished an ask (`ovos.utterance.handled`) or a query
+        /// (`hive.query.complete`) with no speech and no failure. The link is
+        /// live, and `HubSession` keeps it.
+        case noReply
+    }
 }
 
 /// The requested data-plane protocol is not usable with this identity or SDK.
