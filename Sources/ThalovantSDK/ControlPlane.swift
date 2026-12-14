@@ -794,12 +794,7 @@ private func redactedSecretValue(_ value: JSONValue) -> JSONValue {
 /// `text` with `user:password@` removed when it is a URL carrying it (a
 /// data-plane endpoint such as `wss://user:pass@host`); any other string as is.
 func strippingURLUserinfo(_ text: String) -> String {
-    guard text.contains("://"), text.contains("@"),
-          var components = URLComponents(string: text),
-          components.user != nil || components.password != nil else { return text }
-    components.user = nil
-    components.password = nil
-    return components.string ?? text
+    redactedCredentials(text)
 }
 
 func encodePathComponent(_ value: String) -> String {

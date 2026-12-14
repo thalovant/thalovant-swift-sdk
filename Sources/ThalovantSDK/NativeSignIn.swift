@@ -121,7 +121,20 @@ public enum NativeSignIn {
         guard let want = URLComponents(string: expected) else { return false }
         return got.scheme?.lowercased() == want.scheme?.lowercased()
             && got.host?.lowercased() == want.host?.lowercased()
+            && effectivePort(got) == effectivePort(want)
             && trimmed(got.path) == trimmed(want.path)
+    }
+
+    /// The port a URL reaches: the one written, else 80 for http and 443 for
+    /// https, so `https://host` and `https://host:443` are the same target and
+    /// `https://host:8443` is not.
+    static func effectivePort(_ components: URLComponents) -> Int? {
+        if let port = components.port { return port }
+        switch components.scheme?.lowercased() {
+        case "http": return 80
+        case "https": return 443
+        default: return nil
+        }
     }
 
     private static func trimmed(_ path: String) -> String {

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.13.5
+
+Ports thalovant-python-sdk 0.14.2 (reference digest `1c4d9d53a07d`, `docs/0.14.2-porting.md`).
+
+- `ThalovantApiError.detail` falls back to the problem's `message` when it has no `detail`.
+- `ThalovantApiError.fields`: the field names of a validation error, in order. An empty top-level list wins over nested ones.
+- Native sign-in compares the port too (80 for http, 443 for https when none is written), so a callback on another port of the same host is not this attempt's.
+- `ThalovantIdentity.asJSON()`, its `description` and its mirror redact `default_master`. Every URL string loses its `user:password@` by its raw authority, so a value `URLComponents` cannot parse, a scheme-less `//user:pw@host`, leading whitespace, one slash or backslashes after the scheme are cut too; the host and the rest stay as written, and a trailing `/` is no longer dropped.
+- Not applicable here: intercom error bodies (no intercom client). Already so: an unreachable API is a `.unreachable` `ThalovantApiError` that keeps no underlying error.
+- Evidence: `Parity0142Tests`, and `ApiErrorVectorTests` over the re-vendored `api-error-vectors.json` (23 cases), which now records `fields`.
+
 ## 0.13.4
 
 An ask the hub finishes without speaking, which is how "stop" ends, is told apart from a hub that never answered. Ported from the Python reference (thalovant-python-sdk #119).

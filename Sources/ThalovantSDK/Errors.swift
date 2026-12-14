@@ -43,7 +43,11 @@ public struct ThalovantApiError: Error, CustomStringConvertible, LocalizedError 
     /// `detail` that is itself an object. The whole string exactly as sent --
     /// never trimmed, collapsed or shortened, unlike `message`. Nil when there
     /// is none, including for a validation error, whose `detail` is a list.
+    /// A body with no `detail` sentence gives its `message`, at the top and
+    /// then inside an object `detail` (the intercom refusals carry it there).
     public let detail: String?
+    /// The names a refusal's `fields` lists (see `problemFieldNames`).
+    public let fields: [String]
     /// The whole response body, parsed, when it is a JSON object; nil for an
     /// empty body, a body that is not JSON, or JSON that is not an object.
     /// Whole numbers stay `.integer`.
@@ -108,6 +112,7 @@ public struct ThalovantApiError: Error, CustomStringConvertible, LocalizedError 
         let read = Self.problemFields(problem)
         self.errorCode = errorCode ?? read.code
         self.detail = detail ?? read.detail
+        self.fields = Self.problemFieldNames(problem)
         self.kind = kind ?? Self.kind(
             statusCode: statusCode, errorCode: self.errorCode, detail: self.detail, problem: problem)
         self.retryAfterSeconds = retryAfterSeconds ?? Self.retryAfter(problem)
@@ -264,7 +269,22 @@ public struct ThalovantApiError: Error, CustomStringConvertible, LocalizedError 
         let nested = problem["detail"]?.objectValue ?? [:]
         let code = problemText(problem["code"]) ?? problemText(nested["code"])
         let detail = problemText(problem["detail"]) ?? problemText(nested["detail"])
+            ?? problemText(problem["message"]) ?? problemText(nested["message"])
         return (code, detail)
+    }
+
+    /// The names a refusal's `fields` lists: the string entries of the body's
+    /// `fields` when it is a list -- even one that names nothing -- else those
+    /// of the `fields` list inside an object `detail`; else empty. Only names,
+    /// never a value the request sent (thalovant-python-sdk 0.14.2).
+    static func problemFieldNames(_ problem: JSONObject?) -> [String] {
+        guard let problem else { return [] }
+        for source in [problem, problem["detail"]?.objectValue ?? [:]] {
+            if let list = source["fields"]?.arrayValue {
+                return list.compactMap { $0.stringValue }
+            }
+        }
+        return []
     }
 
     /// A string with something other than whitespace in it, exactly as sent;
