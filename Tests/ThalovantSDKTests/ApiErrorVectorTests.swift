@@ -97,7 +97,7 @@ final class ApiErrorVectorTests: XCTestCase {
 
     func testAnApiErrorCarriesWhatItsVectorNames() async throws {
         let cases = try cases()
-        XCTAssertEqual(cases.count, 15)
+        XCTAssertEqual(cases.count, 23)
         for row in cases {
             let name = try XCTUnwrap(row["name"]?.stringValue)
             let error = try await refusal(try XCTUnwrap(row["response"]?.objectValue, name), name)
@@ -105,6 +105,7 @@ final class ApiErrorVectorTests: XCTestCase {
                 "status": error.statusCode.map { .integer($0) } ?? .null,
                 "code": error.errorCode.map { .string($0) } ?? .null,
                 "detail": error.detail.map { .string($0) } ?? .null,
+                "fields": .array(error.fields.map { .string($0) }),
                 "problem": error.problem.map { .object($0) } ?? .null,
             ])
             // Recorded before the assert: the record is what this SDK produced,

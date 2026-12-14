@@ -1,5 +1,13 @@
 # Maintenance Report
 
+## 2026-12-14: Python 0.14.2 parity round (0.13.5)
+
+Ported the six items of thalovant-python-sdk `docs/0.14.2-porting.md` (main `4c1bf61`, digest `1c4d9d53a07d`): detail from `message` and `fields` (`Errors.swift`), the port in `NativeSignIn.sameTarget` (`NativeSignIn.swift`), `default_master` redaction (`Identity.swift`) and the raw-authority cut in `redactedCredentials` (`Protocols.swift`), which `strippingURLUserinfo` (`ControlPlane.swift`) now uses. Intercom is not applicable; the unreachable-API item already held. `api-error-vectors.json` is re-vendored byte for byte. `contracts/sdk-parity.json` acknowledges the digest with recomputed hashes, and `contracts/conformance-results.json` was re-recorded with `THALOVANT_CONFORMANCE_OUT`.
+
+Verification on Linux (Fedora, Swift 6.3.2): `swift test` passes, new `Parity0142Tests`; `check-sdk-parity.py --consumer thalovant-swift-sdk` against python main prints verified. Not verified on Apple platforms or against a live API.
+
+Transparency Report: AI model Claude Opus 5.5; actions: ported the changes, wrote the tests, updated the parity and conformance files and docs; oversight: PR review and CI.
+
 ## 2026-11-29: an ask the hub finishes without speaking (0.13.4)
 
 Ported thalovant-python-sdk #119. `ThalovantTimeoutError.kind` is `.noReply` only after `ovos.utterance.handled` (`ask`) or `hive.query.complete` (`query`) with no speech and no failure, and `HubSession` keeps its link on it. `ask` now records the handled turn's conversation state before it wakes the waiting call. `no-reply-vectors.json` is vendored byte for byte and all six of its cases run in `NoReplyVectorTests`. `contracts/sdk-parity.json` holds the digests of the Python reference before and after #119.

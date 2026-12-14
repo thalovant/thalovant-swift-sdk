@@ -180,7 +180,7 @@ public struct ThalovantIdentity: Sendable {
     public func asJSON(includeSecrets: Bool = false) -> JSONObject {
         var data: JSONObject = [
             "site_id": .string(siteId),
-            "default_master": .string(defaultMaster),
+            "default_master": .string(includeSecrets ? defaultMaster : redactedCredentials(defaultMaster)),
             "default_port": .integer(defaultPort),
             "default_path": .string(defaultPath),
         ]
@@ -274,7 +274,7 @@ extension MqttBrokerCredentials: CustomStringConvertible, CustomDebugStringConve
 
 extension ThalovantIdentity: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
     public var description: String {
-        "ThalovantIdentity(siteId: \(siteId), defaultMaster: \(defaultMaster), "
+        "ThalovantIdentity(siteId: \(siteId), defaultMaster: \(redactedCredentials(defaultMaster)), "
             + "defaultPort: \(defaultPort), accessKey: <redacted>, "
             + "password: <redacted>, cryptoKey: <redacted>)"
     }
@@ -286,7 +286,7 @@ extension ThalovantIdentity: CustomStringConvertible, CustomDebugStringConvertib
             self,
             children: [
                 "siteId": siteId,
-                "defaultMaster": defaultMaster,
+                "defaultMaster": redactedCredentials(defaultMaster),
                 "defaultPort": defaultPort,
                 "defaultPath": defaultPath,
                 "accessKey": "<redacted>",

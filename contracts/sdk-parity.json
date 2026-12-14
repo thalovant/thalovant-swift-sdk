@@ -2,15 +2,16 @@
   "capabilities": {
     "api-errors": {
       "implementation": {
-        "Sources/ThalovantSDK/ControlPlane.swift": "d9472d711e24c61777784ab41af0891e989d0951a74c2e3ed42976792524c9fe",
-        "Sources/ThalovantSDK/Errors.swift": "12a50a74d6e852e196b4d8cd09627b25e2be6165b6787efe23eb22519f6b8c13"
+        "Sources/ThalovantSDK/ControlPlane.swift": "abee5fb059b1def016fbddb122bb3c56f679f1bfccbf76b51e6b2681fe3a3f85",
+        "Sources/ThalovantSDK/Errors.swift": "c11ed8a56d116f1ddccc6ae9976c5435033edef51fda7c6ff8b67b237f6c828b"
       },
-      "reason": "ThalovantApiError.httpFailure in Sources/ThalovantSDK/Errors.swift, which every non-2xx answer ThalovantControlPlane.requestData receives goes through, parses the body once into problem, errorCode and the whole detail, and leaves the bounded message as it was. Run against the shared api-error vectors, each served through URLSession by a URLProtocol with its exact status, Content-Type and body and read back from getHub.",
+      "reason": "ThalovantApiError.httpFailure in Sources/ThalovantSDK/Errors.swift, which every non-2xx answer ThalovantControlPlane.requestData receives goes through, parses the body once into problem, errorCode and the whole detail, and leaves the bounded message as it was. Run against the shared api-error vectors, each served through URLSession by a URLProtocol with its exact status, Content-Type and body and read back from getHub. 0.14.2 reference (1c4d9d53a07d): detail falls back to the problem's message, and ThalovantApiError.fields lists the field names (an empty top-level list wins); api-error-vectors.json re-vendored (23 cases), ApiErrorVectorTests records fields. An unreachable API is a .unreachable ThalovantApiError with no underlying error. Intercom routes are not part of this SDK.",
       "status": "required",
       "tests": {
-        "Tests/ThalovantSDKTests/ApiErrorVectorTests.swift": "daff8e337bd402e25bc5387fe34b6a0cd3b3d98c8f8117f04a3682f4d4e4e75e",
+        "Tests/ThalovantSDKTests/ApiErrorVectorTests.swift": "b9c58ca7947dabfee59f97775a40a9536160e056e1e5e684da15a8b414f56d40",
         "Tests/ThalovantSDKTests/ConformanceRecord.swift": "e0a058a801fd54de6946b8659fe435b0511a300fd5c934f8ae7a423eb76cc8fa",
-        "Tests/ThalovantSDKTests/Fixtures/api-error-vectors.json": "66fd70cd853e52cf29b1c2fad0e38f97a1f6c23b3640fca4e4cc02c3c341ca10"
+        "Tests/ThalovantSDKTests/Fixtures/api-error-vectors.json": "629d6bddd62ead8c6b50587c93336821643cb26bdd07f7cbf6614d8ed10c0c6d",
+        "Tests/ThalovantSDKTests/Parity0142Tests.swift": "49fe5536f38dbf8f7a61ab8d4326ea27ed45ac08fa86fd01ce592bd6eaecb340"
       },
       "vectors": {
         "api-error-vectors.json": "Tests/ThalovantSDKTests/Fixtures/api-error-vectors.json"
@@ -37,19 +38,20 @@
     "browser-login": {
       "implementation": {
         "Sources/ThalovantSDK/BrowserLogin.swift": "f7ab5fdcb56fc0bd224b0c4308744c454f7e3260ec3f8782a7aa6becec56d404",
-        "Sources/ThalovantSDK/ControlPlane.swift": "d9472d711e24c61777784ab41af0891e989d0951a74c2e3ed42976792524c9fe",
+        "Sources/ThalovantSDK/ControlPlane.swift": "abee5fb059b1def016fbddb122bb3c56f679f1bfccbf76b51e6b2681fe3a3f85",
         "Sources/ThalovantSDK/DeviceLogin.swift": "1c904c029e7f88bd18d882d3f343dcbe47c37309c8289408bb24c8f3b9b03f5d",
-        "Sources/ThalovantSDK/Errors.swift": "12a50a74d6e852e196b4d8cd09627b25e2be6165b6787efe23eb22519f6b8c13",
+        "Sources/ThalovantSDK/Errors.swift": "c11ed8a56d116f1ddccc6ae9976c5435033edef51fda7c6ff8b67b237f6c828b",
         "Sources/ThalovantSDK/Loopback.swift": "29c5908f899fb248dafc03bdf0afb9f24d113f7c23d1bd06241c8a8d66fff377",
-        "Sources/ThalovantSDK/NativeSignIn.swift": "3da3c6377d60ead11dfeaaf1297f728de23ca3dd20eaa35d6406c696dab383c7"
+        "Sources/ThalovantSDK/NativeSignIn.swift": "185746db645a3b81370ad4341d51862be3f10a9c2cf113add774b2440b21f1e2"
       },
-      "reason": "browserLogin(options:) and interactiveLogin(options:) in Sources/ThalovantSDK/BrowserLogin.swift. GET /v1/auth/native/config is read by NativeSignInConfig(payload:): a 404 keeps its status and fields, an unusable 2xx is an error with no status, and a cleartext API URL is refused before anything is asked or opened. PKCE comes from NativeSignIn (in-tree SHA-256, SystemRandomNumberGenerator; an 86-character verifier and a 192-bit state). BrowserLogin.authorizationURL percent-encodes by hand (RFC 3986, %20) in the contract's order, leaves scope out when empty and cuts device_name (default thalovant-swift-sdk on <hostname>) to 120 code points. The redirect is bound on 127.0.0.1:0 before the URL is built. The exchange sends exactly the four fields to the configuration's token_endpoint, once, and keeps the token through acceptDeviceToken/keepSignIn, so revokeApiToken revokes it as a device login's. Sources/ThalovantSDK/Loopback.swift is the listener: POSIX sockets and poll(2) on a thread of its own. classifyLoopbackRequest decides 404, 400 or accepted (state compared in constant time as UTF-8, values form-decoded once, error before code). The accepted tab is answered after the sign-in ends; idle connections are closed, never waited for, and nothing is logged. Denied and expired reuse ThalovantDeviceLoginError. Every other failure is a ThalovantApiError with the api-errors fields, the code, verifier and state replaced by [redacted]. interactiveLogin takes the browser only when BrowserLogin.canOpenBrowser() and a usable configuration allow it, and falls back to device login (deviceLogin(options:launch:), the steps loginWithBrowser runs) only before the browser is opened; browser and device force one. The listener runs on macOS and Linux. browserLogin is unavailable on iOS, tvOS, watchOS and visionOS, where interactiveLogin uses device login and the app signs in with NativeSignIn. Run against the shared browser-login vectors: the pure sections against the functions that decide them, the callbacks through a real listener as well, and sign_ins and chooser for real, with a URLProtocol-scripted API checking every request (the verifier's S256 checked against the URL with the C SHA-256) and a raw TCP client playing the browser. All 119 results are recorded in contracts/conformance-results.json. Since the final producer (Python #113 at 39e31d8): buildRequest refuses any request off the API's origin; the exchange goes out once on a session of its own (performOnce); token_endpoint refuses a colon and a broken %-escape; authorization_endpoint refuses port 0 and a host that is not an IPv6 address in brackets, an IPv4 address or an ASCII DNS name; only RFC 6749 error codes are kept from a callback; only a nil device name gets the default; the accepted tab waits until the sign-in ends; a HEAD answer has no body; the exchange's answer is redacted before its message is built, in one pass over the original text; every answer is drained (2 s, 1 MiB) before its connection closes.",
+      "reason": "browserLogin(options:) and interactiveLogin(options:) in Sources/ThalovantSDK/BrowserLogin.swift. GET /v1/auth/native/config is read by NativeSignInConfig(payload:): a 404 keeps its status and fields, an unusable 2xx is an error with no status, and a cleartext API URL is refused before anything is asked or opened. PKCE comes from NativeSignIn (in-tree SHA-256, SystemRandomNumberGenerator; an 86-character verifier and a 192-bit state). BrowserLogin.authorizationURL percent-encodes by hand (RFC 3986, %20) in the contract's order, leaves scope out when empty and cuts device_name (default thalovant-swift-sdk on <hostname>) to 120 code points. The redirect is bound on 127.0.0.1:0 before the URL is built. The exchange sends exactly the four fields to the configuration's token_endpoint, once, and keeps the token through acceptDeviceToken/keepSignIn, so revokeApiToken revokes it as a device login's. Sources/ThalovantSDK/Loopback.swift is the listener: POSIX sockets and poll(2) on a thread of its own. classifyLoopbackRequest decides 404, 400 or accepted (state compared in constant time as UTF-8, values form-decoded once, error before code). The accepted tab is answered after the sign-in ends; idle connections are closed, never waited for, and nothing is logged. Denied and expired reuse ThalovantDeviceLoginError. Every other failure is a ThalovantApiError with the api-errors fields, the code, verifier and state replaced by [redacted]. interactiveLogin takes the browser only when BrowserLogin.canOpenBrowser() and a usable configuration allow it, and falls back to device login (deviceLogin(options:launch:), the steps loginWithBrowser runs) only before the browser is opened; browser and device force one. The listener runs on macOS and Linux. browserLogin is unavailable on iOS, tvOS, watchOS and visionOS, where interactiveLogin uses device login and the app signs in with NativeSignIn. Run against the shared browser-login vectors: the pure sections against the functions that decide them, the callbacks through a real listener as well, and sign_ins and chooser for real, with a URLProtocol-scripted API checking every request (the verifier's S256 checked against the URL with the C SHA-256) and a raw TCP client playing the browser. All 119 results are recorded in contracts/conformance-results.json. Since the final producer (Python #113 at 39e31d8): buildRequest refuses any request off the API's origin; the exchange goes out once on a session of its own (performOnce); token_endpoint refuses a colon and a broken %-escape; authorization_endpoint refuses port 0 and a host that is not an IPv6 address in brackets, an IPv4 address or an ASCII DNS name; only RFC 6749 error codes are kept from a callback; only a nil device name gets the default; the accepted tab waits until the sign-in ends; a HEAD answer has no body; the exchange's answer is redacted before its message is built, in one pass over the original text; every answer is drained (2 s, 1 MiB) before its connection closes. 0.14.2 reference (1c4d9d53a07d): NativeSignIn.sameTarget compares the effective port (http 80, https 443) (Parity0142Tests).",
       "status": "required",
       "tests": {
         "Tests/ThalovantSDKTests/BrowserLoginTests.swift": "4c085888a56ddea5c50f2b5c0ba47dd5fdb5e4925ee6bdd10efe58de152b3b0c",
         "Tests/ThalovantSDKTests/BrowserLoginVectorTests.swift": "7f7f337e19b31bd04ef032a98cd2c96872a93bdd38e4af251619ac8fe3013d31",
         "Tests/ThalovantSDKTests/ConformanceRecord.swift": "e0a058a801fd54de6946b8659fe435b0511a300fd5c934f8ae7a423eb76cc8fa",
-        "Tests/ThalovantSDKTests/HomeLinkTestSupport.swift": "0bfa3286a462c8467d98dedd20ab3c77ddc4d154ff65dda7e871dcc31758c555"
+        "Tests/ThalovantSDKTests/HomeLinkTestSupport.swift": "0bfa3286a462c8467d98dedd20ab3c77ddc4d154ff65dda7e871dcc31758c555",
+        "Tests/ThalovantSDKTests/Parity0142Tests.swift": "49fe5536f38dbf8f7a61ab8d4326ea27ed45ac08fa86fd01ce592bd6eaecb340"
       },
       "vectors": {
         "browser-login-vectors.json": "Tests/ThalovantSDKTests/Fixtures/browser-login-vectors.json"
@@ -66,8 +68,8 @@
     "connection-admission": {
       "implementation": {
         "Sources/ThalovantSDK/Connections.swift": "d18d64d9ded610ce7ce96a9c6081f08ae94ef401d7953c3435ec7cd882814025",
-        "Sources/ThalovantSDK/ControlPlane.swift": "d9472d711e24c61777784ab41af0891e989d0951a74c2e3ed42976792524c9fe",
-        "Sources/ThalovantSDK/Errors.swift": "12a50a74d6e852e196b4d8cd09627b25e2be6165b6787efe23eb22519f6b8c13",
+        "Sources/ThalovantSDK/ControlPlane.swift": "abee5fb059b1def016fbddb122bb3c56f679f1bfccbf76b51e6b2681fe3a3f85",
+        "Sources/ThalovantSDK/Errors.swift": "c11ed8a56d116f1ddccc6ae9976c5435033edef51fda7c6ff8b67b237f6c828b",
         "Sources/ThalovantSDK/Operations.swift": "557598775ec13151c58cf3328ac15270de16f15c4f376226d843ad23447c789e"
       },
       "reason": "waitForAdmission in Sources/ThalovantSDK/Connections.swift: ready, 404 and no operation are admitted; a 5xx is ridden out, and a 429 for ThalovantApiError.retryAfterSeconds (body, then Retry-After, then RateLimit-Reset); every read is bounded by the deadline and every wait measured on the monotonic clock. failed and timed_out throw ThalovantAdmissionFailedError(errorCode:), any other refusal of the wait the same with the API's answer as apiError; 401/403 pass through as the .auth ThalovantApiError and an API out of reach as .unreachable. The deadline throws ThalovantAdmissionTimeoutError, which conforms to both ThalovantConnectionFailure and ThalovantTimeoutFailure -- Swift's errors are value types, so the two protocols are how it is both -- and ends 'it may still admit it later.'. A links.self on another origin (scheme, host, default-spelled port) is refused unfetched. Run against the shared connection-admission vectors over URLSession, with scripted headers and a real closed loopback port.",
@@ -84,8 +86,8 @@
     "connection-kinds": {
       "implementation": {
         "Sources/ThalovantSDK/Connections.swift": "d18d64d9ded610ce7ce96a9c6081f08ae94ef401d7953c3435ec7cd882814025",
-        "Sources/ThalovantSDK/ControlPlane.swift": "d9472d711e24c61777784ab41af0891e989d0951a74c2e3ed42976792524c9fe",
-        "Sources/ThalovantSDK/Errors.swift": "12a50a74d6e852e196b4d8cd09627b25e2be6165b6787efe23eb22519f6b8c13"
+        "Sources/ThalovantSDK/ControlPlane.swift": "abee5fb059b1def016fbddb122bb3c56f679f1bfccbf76b51e6b2681fe3a3f85",
+        "Sources/ThalovantSDK/Errors.swift": "c11ed8a56d116f1ddccc6ae9976c5435033edef51fda7c6ff8b67b237f6c828b"
       },
       "reason": "CreateClientIdentityOptions(connectionType:) sends spec.connection_type; createClientIdentity in Sources/ThalovantSDK/ControlPlane.swift checks the echo and, through requireConnectionType in Sources/ThalovantSDK/Connections.swift, deletes a connection made of another kind before failing. Refusals are ThalovantApiError told apart by kind (.unsupportedConnectionType -- a 422 naming the field in its detail, code, or a validation error's loc or msg, never the echoed input -- .plan, .alreadyLinked(clientId:), .auth), read in Sources/ThalovantSDK/Errors.swift. deleteClient reads the etag first, retries once on 412 and counts 404 as deleted. Run against the shared connection-kinds vectors over URLSession.",
       "status": "required",
@@ -100,8 +102,8 @@
     },
     "connector-connections": {
       "implementation": {
-        "Sources/ThalovantSDK/ControlPlane.swift": "d9472d711e24c61777784ab41af0891e989d0951a74c2e3ed42976792524c9fe",
-        "Sources/ThalovantSDK/Errors.swift": "12a50a74d6e852e196b4d8cd09627b25e2be6165b6787efe23eb22519f6b8c13"
+        "Sources/ThalovantSDK/ControlPlane.swift": "abee5fb059b1def016fbddb122bb3c56f679f1bfccbf76b51e6b2681fe3a3f85",
+        "Sources/ThalovantSDK/Errors.swift": "c11ed8a56d116f1ddccc6ae9976c5435033edef51fda7c6ff8b67b237f6c828b"
       },
       "reason": "connectorConnectionType (\"connector\") sits beside homeAssistantConnectionType in Sources/ThalovantSDK/ControlPlane.swift. createClientIdentity reads the create answer with its response headers; an answer carrying Idempotent-Replayed: true or a replay object with code idempotent_replay throws ThalovantCredentialsNotReplayedError (the resource with its secrets removed, never an identity the SDK made up), while an answer without credentials that is not a replay keeps the old locally generated fallback. BootstrapIdentityResult exposes replayed, serves and servesWarning. Refusals stay ThalovantApiError, told apart by kind from status and code read at the top of the problem or inside an object detail, in Sources/ThalovantSDK/Errors.swift: connection_type_unavailable, _unknown and _ambiguous are .unsupportedConnectionType (existing handlers keep working; reason and known read the members), and .connectorsInvalid, .ownerOnlyBesideLink(linkClientId:), .hubScaleOutBreaksLinks, .idempotencyKeySpent and .privateHubOnly are new; ConnectionProblemCode exports the codes and an unlisted code stays .other. Every case is additive and holds against an API without the behaviour. No shared vectors: the cases are this port's own.",
       "status": "required",
@@ -111,12 +113,12 @@
     },
     "control": {
       "implementation": {
-        "Sources/ThalovantSDK/ControlPlane.swift": "d9472d711e24c61777784ab41af0891e989d0951a74c2e3ed42976792524c9fe",
+        "Sources/ThalovantSDK/ControlPlane.swift": "abee5fb059b1def016fbddb122bb3c56f679f1bfccbf76b51e6b2681fe3a3f85",
         "Sources/ThalovantSDK/HubSkills.swift": "154f016c6cbbc3af232b237279dfbd315b8565fc55c742a08fea898f5df10192",
         "Sources/ThalovantSDK/Hubs.swift": "6c29e442b6ab2021e00f3f3371e1aff6d93d70bd6b12ad72e095911c31acfe4c",
-        "Sources/ThalovantSDK/NativeSignIn.swift": "3da3c6377d60ead11dfeaaf1297f728de23ca3dd20eaa35d6406c696dab383c7"
+        "Sources/ThalovantSDK/NativeSignIn.swift": "185746db645a3b81370ad4341d51862be3f10a9c2cf113add774b2440b21f1e2"
       },
-      "reason": "Applicable public behavior is implemented and exercised by the named regression suites and shared fixtures. The authorization-code grant with PKCE is covered here alongside the device grant: the challenge is checked to be S256 of the verifier, the verifier never to reach the browser, a redirect answering a different attempt or carrying error= to be refused, and the token exchange to refuse cleartext to a non-loopback host.",
+      "reason": "Applicable public behavior is implemented and exercised by the named regression suites and shared fixtures. The authorization-code grant with PKCE is covered here alongside the device grant: the challenge is checked to be S256 of the verifier, the verifier never to reach the browser, a redirect answering a different attempt or carrying error= to be refused, and the token exchange to refuse cleartext to a non-loopback host. 0.14.2 reference (1c4d9d53a07d): NativeSignIn.swift's sameTarget compares the effective port too.",
       "status": "required",
       "tests": {
         "Tests/ThalovantSDKTests/ControlPlaneSecurityTests.swift": "956343b45d946283f26e956916da89a74b10323bc4f240cf80d0abc7f352a515",
@@ -142,10 +144,10 @@
     },
     "device-login": {
       "implementation": {
-        "Sources/ThalovantSDK/ControlPlane.swift": "d9472d711e24c61777784ab41af0891e989d0951a74c2e3ed42976792524c9fe",
+        "Sources/ThalovantSDK/ControlPlane.swift": "abee5fb059b1def016fbddb122bb3c56f679f1bfccbf76b51e6b2681fe3a3f85",
         "Sources/ThalovantSDK/DeviceLogin.swift": "1c904c029e7f88bd18d882d3f343dcbe47c37309c8289408bb24c8f3b9b03f5d",
-        "Sources/ThalovantSDK/Errors.swift": "12a50a74d6e852e196b4d8cd09627b25e2be6165b6787efe23eb22519f6b8c13",
-        "Sources/ThalovantSDK/NativeSignIn.swift": "3da3c6377d60ead11dfeaaf1297f728de23ca3dd20eaa35d6406c696dab383c7"
+        "Sources/ThalovantSDK/Errors.swift": "c11ed8a56d116f1ddccc6ae9976c5435033edef51fda7c6ff8b67b237f6c828b",
+        "Sources/ThalovantSDK/NativeSignIn.swift": "185746db645a3b81370ad4341d51862be3f10a9c2cf113add774b2440b21f1e2"
       },
       "reason": "beginDeviceLogin, pollDeviceLogin and revokeApiToken in Sources/ThalovantSDK/DeviceLogin.swift, with the per-code interval kept on ThalovantControlPlane and tokenId set by every sign-in from its own answer (keepSignIn in ControlPlane.swift, used by login and by completeNativeSignIn in NativeSignIn.swift). An empty scope list is left out. A poll that is not approved throws ThalovantApiError with kind .deviceLoginPending(interval:), .deviceLoginExpired or .deviceLoginDenied, so every api-errors field stays on it and an existing catch still matches; revoking the token in use is idempotent (a 401 counts as revoked). loginWithBrowser runs on the same steps and still throws ThalovantDeviceLoginError. Run against the shared device-login vectors over URLSession, each exchange served and checked by a URLProtocol. Since 0.10.1: beginDeviceLogin(scopes:clientName:clientId:) and DeviceLoginOptions.clientId send client_id when given (homeAssistantClientId is Home Assistant's), and describeDeviceLogin(userCode:) reads GET /v1/auth/device/codes/{user_code} into DeviceLoginRequest, clientVerified only with a clientId. Since 0.12.0: loginWithBrowser runs through deviceLogin(options:launch:), which interactiveLogin also uses with its opener; device login's shapes, defaults, messages and behaviour are unchanged.",
       "status": "required",
@@ -161,7 +163,7 @@
     },
     "home-link": {
       "implementation": {
-        "Sources/ThalovantSDK/Errors.swift": "12a50a74d6e852e196b4d8cd09627b25e2be6165b6787efe23eb22519f6b8c13",
+        "Sources/ThalovantSDK/Errors.swift": "c11ed8a56d116f1ddccc6ae9976c5435033edef51fda7c6ff8b67b237f6c828b",
         "Sources/ThalovantSDK/Events.swift": "75e1ca4abbf2a92af90af7a1eee6d35ea5d8442dde21454dd658500d5fb2c220",
         "Sources/ThalovantSDK/HomeLink.swift": "290b7e4b5d5ddd77f0d6c9671b5d7c3e9c28fe11cbe74a0f2e3db3e29d91be8f",
         "Sources/ThalovantSDK/Noise.swift": "9a108cd539762a5eca5261c8253393f63a57d53928fb470478c17b1e3648af87",
@@ -184,14 +186,15 @@
     },
     "identity": {
       "implementation": {
-        "Sources/ThalovantSDK/Identity.swift": "47359a7835cc6f5b4596693b3720cb27b63b082bfa8920810d12bba8e688a712",
-        "Sources/ThalovantSDK/Protocols.swift": "2b8ca8b994d8ede83ccd848375be64237155badb53a502dd7a897a3760bc0cb7"
+        "Sources/ThalovantSDK/Identity.swift": "8173cbf8c9ec2b1ab9d63b51707e0f1a789d7993e2608469945b74eaab5850f7",
+        "Sources/ThalovantSDK/Protocols.swift": "8d80c50d8cf87376c3263309803c8d06a4dcaf74f4c5112ae95ce20d0b6deb14"
       },
-      "reason": "Applicable public behavior is implemented and exercised by the named regression suites and shared fixtures. 0.9.5 reference (3f37b7453397): Python now reads a wss:// or ws:// default_master as the WSS endpoint when none is named; this SDK already did, case-insensitively, with the same precedence (explicit endpoint first, never for MQTT, protocols still gate the automatic choice, while an explicitly requested WSS transport uses the master as the reference does) and its identity tests cover it. No code change.",
+      "reason": "Applicable public behavior is implemented and exercised by the named regression suites and shared fixtures. 0.9.5 reference (3f37b7453397): Python now reads a wss:// or ws:// default_master as the WSS endpoint when none is named; this SDK already did, case-insensitively, with the same precedence (explicit endpoint first, never for MQTT, protocols still gate the automatic choice, while an explicitly requested WSS transport uses the master as the reference does) and its identity tests cover it. No code change. 0.14.2 reference (1c4d9d53a07d): ThalovantIdentity.asJSON(), description and mirror redact default_master, and redactedCredentials (Protocols.swift) cuts user:password@ from every URL string by its raw authority, including values URLComponents cannot parse, scheme-less //user:pw@host and lenient spellings, keeping the host as written (Parity0142Tests).",
       "status": "required",
       "tests": {
         "Tests/ThalovantSDKTests/ModelRoundTripTests.swift": "d6392e12baf5992828b340379c277e4e6a81eca57308823e94f18ba655b6ff62",
-        "Tests/ThalovantSDKTests/ProtocolSelectionTests.swift": "84a641e4aa02a15ef36596ae4606f2570916573a2a162fd77a547d8e453678b8"
+        "Tests/ThalovantSDKTests/ProtocolSelectionTests.swift": "84a641e4aa02a15ef36596ae4606f2570916573a2a162fd77a547d8e453678b8",
+        "Tests/ThalovantSDKTests/Parity0142Tests.swift": "49fe5536f38dbf8f7a61ab8d4326ea27ed45ac08fa86fd01ce592bd6eaecb340"
       }
     },
     "intercom": {
@@ -249,7 +252,7 @@
     "refusal": {
       "implementation": {
         "Sources/ThalovantSDK/Client.swift": "41e9b8c32a5d45871b1c0c71c89c182f2ff3e91f1995fdeeb47d3bfb136f9357",
-        "Sources/ThalovantSDK/Errors.swift": "12a50a74d6e852e196b4d8cd09627b25e2be6165b6787efe23eb22519f6b8c13",
+        "Sources/ThalovantSDK/Errors.swift": "c11ed8a56d116f1ddccc6ae9976c5435033edef51fda7c6ff8b67b237f6c828b",
         "Sources/ThalovantSDK/Refusal.swift": "7dbd2c77f3cc8286d34fccc272ba8b57d721a66070628373af860aa783082335",
         "Sources/ThalovantSDK/Runtime.swift": "8b13325e3e33a97ba62f78fe7ab9bd60d36065476ecb07716461cd352148b66e",
         "Sources/ThalovantSDK/Session.swift": "d877132dba250999df4ebcc65d94ca58946021a65a0ad624062297de629331b3"
@@ -333,7 +336,10 @@
     "8687c8429e2827ce098a22bfcdeee6545b8bfdf4a18d2ff4c1371eeb477b487c",
     "45c675d3175249f07bc73589f88f049c8dbec34f0064515c8b176d5ef03c89fd",
     "5a17762611ba15c973d9561fafae4136ee77dbde90be8997a190074164965975",
-    "e1c20e173380b840e8f581b8d0e0abe001587e657086021020889de30d8edb5f"
+    "e1c20e173380b840e8f581b8d0e0abe001587e657086021020889de30d8edb5f",
+    "ed8b30df32ee8b385608cee8ebda39ccb04eb5079b73e8ccc23dca0c48d62449",
+    "50d65c1596a99e5db78c38c0898ca01bfbb105da305e9804f394f08756af7f50",
+    "1c4d9d53a07deb48516ea65c88660ac860aba3f0ab8a1e180dff4cef465f3f02"
   ],
   "schema_version": 1
 }
