@@ -297,10 +297,12 @@ func trimTrailingSlashes(_ value: String) -> String {
 }
 
 /// The authority of a URL: after `scheme:` and one or more slashes or
-/// backslashes, or after `//` with no scheme, with any leading whitespace
-/// (lenient parsers read all of these).
+/// backslashes (none needed for a special scheme: `https:user:pw@host` is
+/// `https://user:pw@host` to a URL reader), or after `//` with no scheme, with
+/// any leading whitespace (lenient parsers read all of these).
 private let urlAuthority = try! NSRegularExpression(
-    pattern: #"^([ \t\r\n]*(?:[A-Za-z][A-Za-z0-9+.\-]*:[/\\]+|//))([^/\\?#]*)"#)
+    pattern: #"^([ \t\r\n]*(?:(?:https?|wss?|ftp|file):[/\\]*|[A-Za-z][A-Za-z0-9+.\-]*:[/\\]+|//))([^/\\?#]*)"#,
+    options: [.caseInsensitive])
 
 /// `value` without the `user:password@` of its authority, and nothing else.
 ///

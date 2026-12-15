@@ -65,6 +65,10 @@ final class Parity0142Tests: XCTestCase {
     func testRedactionCutsOnlyTheUserinfoAndKeepsTheHostAsWritten() {
         let cases: [(String, String)] = [
             ("https://zoe:pw@host.example:99999/x", "https://host.example:99999/x"),
+            ("https:zoe:pw@host.example", "https:host.example"),
+            ("WSS:zoe:pw@host.example:8443/x?q=1", "WSS:host.example:8443/x?q=1"),
+            ("mqtt:zoe@example.com", "mqtt:zoe@example.com"),
+            ("https:host.example/a@b", "https:host.example/a@b"),
             ("https://zoe:pw@:8443", "https://:8443"),
             ("https://zoe:pw@[::1/x", "https://[::1/x"),
             ("https://zoe:pw@[::1]:8443/x?q=a@b#f", "https://[::1]:8443/x?q=a@b#f"),
