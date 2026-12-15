@@ -73,6 +73,14 @@ final class Parity0142Tests: XCTestCase {
             ("wss://host.example", "wss://host.example"),
             ("wss://host.example/path?next=//x:y@z", "wss://host.example/path?next=//x:y@z"),
             ("not a url, zoe@host", "not a url, zoe@host"),
+            // The retry without tabs and newlines cuts only the userinfo: the
+            // path's own newline and the scheme's tab stay as written.
+            ("ht\ttps://zoe:pw@host.example/a\nb", "ht\ttps://host.example/a\nb"),
+            ("https://zoe:\tpw@host.example/a\nb", "https://host.example/a\nb"),
+            // A backslash ends the authority of a special scheme only.
+            (#"https://zoe:pw@host.example\path@x"#, #"https://host.example\path@x"#),
+            (#"mqtt://zoe:pw\@host.example/x"#, "mqtt://host.example/x"),
+            (#"mqtts://zoe:pw\@host.example"#, "mqtts://host.example"),
             ("", ""),
         ]
         for (given, expected) in cases {

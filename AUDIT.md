@@ -4,7 +4,7 @@ Known issues, technical debt and review decisions, each tied to the code that sh
 
 ## 2026-12-14: fixed in 0.13.5, credentials in odd URL spellings
 
-`redactedCredentials` (`Protocols.swift`) and `strippingURLUserinfo` (`ControlPlane.swift`) went through `URLComponents` and returned a value it could not parse unchanged, so `user:pw@` stayed in a URL with a non-numeric port, a broken IPv6 literal or leading whitespace, and `strippingURLUserinfo` skipped scheme-less `//user:pw@host`. `ThalovantIdentity.asJSON()`, `description` and its mirror printed `default_master` as is. All now cut the raw authority up to its last `@` (`Parity0142Tests`). `NativeSignIn.sameTarget` ignored the port; it now compares the effective port.
+`redactedCredentials` (`Protocols.swift`) and `strippingURLUserinfo` (`ControlPlane.swift`) went through `URLComponents` and returned a value it could not parse unchanged, so `user:pw@` stayed in a URL with a non-numeric port, a broken IPv6 literal or leading whitespace, and `strippingURLUserinfo` skipped scheme-less `//user:pw@host`. `ThalovantIdentity.asJSON()`, `description` and its mirror printed `default_master` as is. All now cut the raw authority up to its last `@` (`Parity0142Tests`). A backslash ends the authority only for a special scheme, and the retry without tabs and newlines cuts from the original text (CodeRabbit on thalovant-rust-sdk #108). `NativeSignIn.sameTarget` ignored the port; it now compares the effective port.
 
 ## 2026-11-15: fixed in 0.13.3, reflection printed the raw hub and client records and the verifier
 

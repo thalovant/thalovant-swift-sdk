@@ -296,33 +296,64 @@ func trimTrailingSlashes(_ value: String) -> String {
     return result
 }
 
-/// The authority of a URL: after `scheme:` and one or more slashes or
-/// backslashes, or after `//` with no scheme, with any leading whitespace
-/// (lenient parsers read all of these).
-private let urlAuthority = try! NSRegularExpression(
-    pattern: #"^([ \t\r\n]*(?:[A-Za-z][A-Za-z0-9+.\-]*:[/\\]+|//))([^/\\?#]*)"#)
+/// What precedes a URL's authority: after any leading whitespace, `scheme:` and
+/// one or more slashes or backslashes, or `//` with no scheme.
+private let urlPrefix = try! NSRegularExpression(
+    pattern: #"^[ \t\r\n]*(?:([A-Za-z][A-Za-z0-9+.\-]*):[/\\]+|//)"#)
+
+/// Schemes whose authority a backslash ends, as the URL standard has it.
+private let specialSchemes: Set<String> = ["http", "https", "ws", "wss", "ftp", "file"]
 
 /// `value` without the `user:password@` of its authority, and nothing else.
 ///
 /// Only the userinfo (up to the authority's last `@`) is cut, so the host is
 /// kept as written: a port that is no number, an empty host or a broken IPv6
 /// literal does not make the value unparseable and so unredacted, and nothing
-/// gains or loses a trailing slash. A copy without tabs and newlines is read
-/// too, as the WHATWG URL parser drops them. A value with no userinfo, or that
-/// is no URL, is returned exactly as given. As thalovant-python-sdk 0.14.2's
-/// `_redact_credentials` (and the Node, Go, .NET and Kotlin SDKs) cut it.
+/// gains or loses a trailing slash. A backslash ends the authority only for a
+/// special scheme (or none written); for any other (`mqtt://user:pw\@host`) it
+/// is part of the userinfo. A copy without tabs and newlines is read too, as
+/// the WHATWG URL parser drops them; it only locates the credentials, and the
+/// cut is made in the original text, so the rest stays as written. A value with
+/// no userinfo, or that is no URL, is returned exactly as given. As
+/// thalovant-python-sdk 0.14.2's `_redact_credentials` (and the Node, Go, .NET
+/// and Kotlin SDKs) cut it.
 func redactedCredentials(_ value: String) -> String {
-    if let cut = cuttingUserinfo(value) { return cut }
-    let squeezed = value.filter { $0 != "\t" && $0 != "\n" && $0 != "\r" && $0 != "\r\n" }
-    if squeezed != value, let cut = cuttingUserinfo(squeezed) { return cut }
-    return value
+    if let range = userinfoRange(in: value) {
+        var cut = value
+        cut.removeSubrange(range)
+        return cut
+    }
+    func dropped(_ character: Character) -> Bool {
+        character == "\t" || character == "\n" || character == "\r" || character == "\r\n"
+    }
+    guard value.contains(where: dropped) else { return value }
+    var squeezed = ""
+    var origins: [String.Index] = []
+    for index in value.indices where !dropped(value[index]) {
+        squeezed.append(value[index])
+        origins.append(index)
+    }
+    guard let range = userinfoRange(in: squeezed) else { return value }
+    let from = squeezed.distance(from: squeezed.startIndex, to: range.lowerBound)
+    let to = squeezed.distance(from: squeezed.startIndex, to: range.upperBound)
+    var cut = value
+    cut.removeSubrange(origins[from]..<(to < origins.count ? origins[to] : value.endIndex))
+    return cut
 }
 
-private func cuttingUserinfo(_ value: String) -> String? {
+/// The range of the `user:password@` of `value`'s authority, if it has one.
+private func userinfoRange(in value: String) -> Range<String.Index>? {
     let whole = NSRange(value.startIndex..., in: value)
-    guard let match = urlAuthority.firstMatch(in: value, range: whole),
-          let prefix = Range(match.range(at: 1), in: value),
-          let authority = Range(match.range(at: 2), in: value),
-          let at = value[authority].lastIndex(of: "@") else { return nil }
-    return String(value[prefix]) + String(value[value.index(after: at)...])
+    guard let match = urlPrefix.firstMatch(in: value, range: whole),
+          let prefix = Range(match.range, in: value) else { return nil }
+    var special = true
+    if let scheme = Range(match.range(at: 1), in: value) {
+        special = specialSchemes.contains(value[scheme].lowercased())
+    }
+    let rest = value[prefix.upperBound...]
+    let end = rest.firstIndex { character in
+        character == "/" || character == "?" || character == "#" || (special && character == "\\")
+    } ?? rest.endIndex
+    guard let at = rest[..<end].lastIndex(of: "@") else { return nil }
+    return prefix.upperBound..<rest.index(after: at)
 }
