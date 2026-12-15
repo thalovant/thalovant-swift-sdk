@@ -93,6 +93,10 @@ final class Parity0142Tests: XCTestCase {
             #"https:\\zoe:sentinel-pw@host.example/x"#,
             "HTTPS://zoe:sentinel-pw@host.example/x",
             "ht\ttps://zoe:sentinel-pw@host.example/x",
+            // `@` followed by a variation selector or a combining mark is one Character.
+            "https:zoe:sentinel-pw@\u{FE0F}host.example",
+            "https://zoe:sentinel-pw@\u{0301}host.example/x",
+            "https://zoe:sentinel-pw@host.example/x\u{0301}\n",
         ] {
             let shown = redactedCredentials(given)
             XCTAssertFalse(shown.contains("sentinel-pw"), "\(given) -> \(shown)")

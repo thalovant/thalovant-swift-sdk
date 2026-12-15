@@ -4,6 +4,8 @@
 
 Changed: `urlAuthority` in `Protocols.swift`, `Parity0142Tests.swift`, `contracts/sdk-parity.json` (evidence digests and the Python reference `1e106dbdbdbb`), `CHANGELOG.md`, `AUDIT.md`. A special scheme needs no slash for URL readers, so the password stayed; it is now removed. A non-special scheme still needs a slash.
 
+Also changed after review (CodeRabbit, #62): `cuttingUserinfo` and `redactedCredentials` search by Unicode scalar, so `@` followed by a combining mark no longer hides the userinfo; three cases added to `testLenientURLSpellingsLoseTheirCredentialsToo`.
+
 Verification: the new test cases pass with the rest of the suite; `check-sdk-parity.py --consumer thalovant-swift-sdk` verifies against the Python branch of #128.
 
 Transparency Report: AI model Claude Sonnet 5.5 (Claude Code). Actions: ported the Python pattern change, wrote the tests, refreshed the parity record and notes. Oversight: PR review and CI; not merged by the agent before checks pass.

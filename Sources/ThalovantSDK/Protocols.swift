@@ -315,7 +315,9 @@ private let urlAuthority = try! NSRegularExpression(
 /// `_redact_credentials` (and the Node, Go, .NET and Kotlin SDKs) cut it.
 func redactedCredentials(_ value: String) -> String {
     if let cut = cuttingUserinfo(value) { return cut }
-    let squeezed = value.filter { $0 != "\t" && $0 != "\n" && $0 != "\r" && $0 != "\r\n" }
+    var scalars = String.UnicodeScalarView()
+    scalars.append(contentsOf: value.unicodeScalars.filter { $0 != "\t" && $0 != "\n" && $0 != "\r" })
+    let squeezed = String(scalars)
     if squeezed != value, let cut = cuttingUserinfo(squeezed) { return cut }
     return value
 }
@@ -325,6 +327,8 @@ private func cuttingUserinfo(_ value: String) -> String? {
     guard let match = urlAuthority.firstMatch(in: value, range: whole),
           let prefix = Range(match.range(at: 1), in: value),
           let authority = Range(match.range(at: 2), in: value),
-          let at = value[authority].lastIndex(of: "@") else { return nil }
-    return String(value[prefix]) + String(value[value.index(after: at)...])
+          let at = value.unicodeScalars[authority].lastIndex(of: "@") else { return nil }
+    // Searched by Unicode scalar: `@` followed by a combining mark or a variation selector is one
+    // `Character`, which a search by `Character` does not find as `@`.
+    return String(value[prefix]) + String(value.unicodeScalars[value.unicodeScalars.index(after: at)...])
 }

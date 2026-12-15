@@ -3,6 +3,7 @@
 ## 0.13.6
 
 - **Redaction of `https:user:pw@host`.** A special scheme (`http`, `https`, `ws`, `wss`, `ftp`, `file`) needs no slash for a URL reader, so the password stayed in redacted output and in the identity's printed form. It is now removed, in any letter case; other schemes still need a slash. Follows thalovant-python-sdk #128.
+- **Redaction finds `@` by Unicode scalar.** `@` followed by a combining mark or a variation selector (`https://user:pw@\u{FE0F}host`) is one Swift `Character`, so the userinfo was not cut and the password stayed. Found by CodeRabbit on #62; the leak predates it.
 
 ## 0.13.5
 
