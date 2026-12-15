@@ -65,6 +65,10 @@ final class Parity0142Tests: XCTestCase {
     func testRedactionCutsOnlyTheUserinfoAndKeepsTheHostAsWritten() {
         let cases: [(String, String)] = [
             ("https://zoe:pw@host.example:99999/x", "https://host.example:99999/x"),
+            ("https:zoe:pw@host.example", "https:host.example"),
+            ("WSS:zoe:pw@host.example:8443/x?q=1", "WSS:host.example:8443/x?q=1"),
+            ("mqtt:zoe@example.com", "mqtt:zoe@example.com"),
+            ("https:host.example/a@b", "https:host.example/a@b"),
             ("https://zoe:pw@:8443", "https://:8443"),
             ("https://zoe:pw@[::1/x", "https://[::1/x"),
             ("https://zoe:pw@[::1]:8443/x?q=a@b#f", "https://[::1]:8443/x?q=a@b#f"),
@@ -89,6 +93,10 @@ final class Parity0142Tests: XCTestCase {
             #"https:\\zoe:sentinel-pw@host.example/x"#,
             "HTTPS://zoe:sentinel-pw@host.example/x",
             "ht\ttps://zoe:sentinel-pw@host.example/x",
+            // `@` followed by a variation selector or a combining mark is one Character.
+            "https:zoe:sentinel-pw@\u{FE0F}host.example",
+            "https://zoe:sentinel-pw@\u{0301}host.example/x",
+            "https://zoe:sentinel-pw@host.example/x\u{0301}\n",
         ] {
             let shown = redactedCredentials(given)
             XCTAssertFalse(shown.contains("sentinel-pw"), "\(given) -> \(shown)")

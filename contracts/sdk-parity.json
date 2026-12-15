@@ -11,7 +11,7 @@
         "Tests/ThalovantSDKTests/ApiErrorVectorTests.swift": "b9c58ca7947dabfee59f97775a40a9536160e056e1e5e684da15a8b414f56d40",
         "Tests/ThalovantSDKTests/ConformanceRecord.swift": "e0a058a801fd54de6946b8659fe435b0511a300fd5c934f8ae7a423eb76cc8fa",
         "Tests/ThalovantSDKTests/Fixtures/api-error-vectors.json": "629d6bddd62ead8c6b50587c93336821643cb26bdd07f7cbf6614d8ed10c0c6d",
-        "Tests/ThalovantSDKTests/Parity0142Tests.swift": "49fe5536f38dbf8f7a61ab8d4326ea27ed45ac08fa86fd01ce592bd6eaecb340"
+        "Tests/ThalovantSDKTests/Parity0142Tests.swift": "d05890b1c04c66f9e64c12f9f23e6fdebb4f98fd2bf904baa6f3c1a08f79759f"
       },
       "vectors": {
         "api-error-vectors.json": "Tests/ThalovantSDKTests/Fixtures/api-error-vectors.json"
@@ -51,7 +51,7 @@
         "Tests/ThalovantSDKTests/BrowserLoginVectorTests.swift": "7f7f337e19b31bd04ef032a98cd2c96872a93bdd38e4af251619ac8fe3013d31",
         "Tests/ThalovantSDKTests/ConformanceRecord.swift": "e0a058a801fd54de6946b8659fe435b0511a300fd5c934f8ae7a423eb76cc8fa",
         "Tests/ThalovantSDKTests/HomeLinkTestSupport.swift": "0bfa3286a462c8467d98dedd20ab3c77ddc4d154ff65dda7e871dcc31758c555",
-        "Tests/ThalovantSDKTests/Parity0142Tests.swift": "49fe5536f38dbf8f7a61ab8d4326ea27ed45ac08fa86fd01ce592bd6eaecb340"
+        "Tests/ThalovantSDKTests/Parity0142Tests.swift": "d05890b1c04c66f9e64c12f9f23e6fdebb4f98fd2bf904baa6f3c1a08f79759f"
       },
       "vectors": {
         "browser-login-vectors.json": "Tests/ThalovantSDKTests/Fixtures/browser-login-vectors.json"
@@ -187,14 +187,14 @@
     "identity": {
       "implementation": {
         "Sources/ThalovantSDK/Identity.swift": "8173cbf8c9ec2b1ab9d63b51707e0f1a789d7993e2608469945b74eaab5850f7",
-        "Sources/ThalovantSDK/Protocols.swift": "8d80c50d8cf87376c3263309803c8d06a4dcaf74f4c5112ae95ce20d0b6deb14"
+        "Sources/ThalovantSDK/Protocols.swift": "e05b4ef7ebaee7f08cd191caa16ee95e9743f7eb851123102514a1f2183bb83e"
       },
       "reason": "Applicable public behavior is implemented and exercised by the named regression suites and shared fixtures. 0.9.5 reference (3f37b7453397): Python now reads a wss:// or ws:// default_master as the WSS endpoint when none is named; this SDK already did, case-insensitively, with the same precedence (explicit endpoint first, never for MQTT, protocols still gate the automatic choice, while an explicitly requested WSS transport uses the master as the reference does) and its identity tests cover it. No code change. 0.14.2 reference (1c4d9d53a07d): ThalovantIdentity.asJSON(), description and mirror redact default_master, and redactedCredentials (Protocols.swift) cuts user:password@ from every URL string by its raw authority, including values URLComponents cannot parse, scheme-less //user:pw@host and lenient spellings, keeping the host as written (Parity0142Tests).",
       "status": "required",
       "tests": {
         "Tests/ThalovantSDKTests/ModelRoundTripTests.swift": "d6392e12baf5992828b340379c277e4e6a81eca57308823e94f18ba655b6ff62",
         "Tests/ThalovantSDKTests/ProtocolSelectionTests.swift": "84a641e4aa02a15ef36596ae4606f2570916573a2a162fd77a547d8e453678b8",
-        "Tests/ThalovantSDKTests/Parity0142Tests.swift": "49fe5536f38dbf8f7a61ab8d4326ea27ed45ac08fa86fd01ce592bd6eaecb340"
+        "Tests/ThalovantSDKTests/Parity0142Tests.swift": "d05890b1c04c66f9e64c12f9f23e6fdebb4f98fd2bf904baa6f3c1a08f79759f"
       }
     },
     "intercom": {
@@ -340,7 +340,8 @@
     "ed8b30df32ee8b385608cee8ebda39ccb04eb5079b73e8ccc23dca0c48d62449",
     "50d65c1596a99e5db78c38c0898ca01bfbb105da305e9804f394f08756af7f50",
     "1c4d9d53a07deb48516ea65c88660ac860aba3f0ab8a1e180dff4cef465f3f02",
-    "2638e2de626f227fcb0b2f1e63b536276b8b63ed767a1183c7ddaa2072b4d6b2"
+    "2638e2de626f227fcb0b2f1e63b536276b8b63ed767a1183c7ddaa2072b4d6b2",
+    "1e106dbdbdbb49734a0bc037d27855efd9301115666ac48e85028bf5de5bbedb"
   ],
   "schema_version": 1
 }

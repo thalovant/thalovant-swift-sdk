@@ -297,10 +297,12 @@ func trimTrailingSlashes(_ value: String) -> String {
 }
 
 /// The authority of a URL: after `scheme:` and one or more slashes or
-/// backslashes, or after `//` with no scheme, with any leading whitespace
-/// (lenient parsers read all of these).
+/// backslashes (none needed for a special scheme: `https:user:pw@host` is
+/// `https://user:pw@host` to a URL reader), or after `//` with no scheme, with
+/// any leading whitespace (lenient parsers read all of these).
 private let urlAuthority = try! NSRegularExpression(
-    pattern: #"^([ \t\r\n]*(?:[A-Za-z][A-Za-z0-9+.\-]*:[/\\]+|//))([^/\\?#]*)"#)
+    pattern: #"^([ \t\r\n]*(?:(?:https?|wss?|ftp|file):[/\\]*|[A-Za-z][A-Za-z0-9+.\-]*:[/\\]+|//))([^/\\?#]*)"#,
+    options: [.caseInsensitive])
 
 /// `value` without the `user:password@` of its authority, and nothing else.
 ///
@@ -313,7 +315,9 @@ private let urlAuthority = try! NSRegularExpression(
 /// `_redact_credentials` (and the Node, Go, .NET and Kotlin SDKs) cut it.
 func redactedCredentials(_ value: String) -> String {
     if let cut = cuttingUserinfo(value) { return cut }
-    let squeezed = value.filter { $0 != "\t" && $0 != "\n" && $0 != "\r" && $0 != "\r\n" }
+    var scalars = String.UnicodeScalarView()
+    scalars.append(contentsOf: value.unicodeScalars.filter { $0 != "\t" && $0 != "\n" && $0 != "\r" })
+    let squeezed = String(scalars)
     if squeezed != value, let cut = cuttingUserinfo(squeezed) { return cut }
     return value
 }
@@ -323,6 +327,8 @@ private func cuttingUserinfo(_ value: String) -> String? {
     guard let match = urlAuthority.firstMatch(in: value, range: whole),
           let prefix = Range(match.range(at: 1), in: value),
           let authority = Range(match.range(at: 2), in: value),
-          let at = value[authority].lastIndex(of: "@") else { return nil }
-    return String(value[prefix]) + String(value[value.index(after: at)...])
+          let at = value.unicodeScalars[authority].lastIndex(of: "@") else { return nil }
+    // Searched by Unicode scalar: `@` followed by a combining mark or a variation selector is one
+    // `Character`, which a search by `Character` does not find as `@`.
+    return String(value[prefix]) + String(value.unicodeScalars[value.unicodeScalars.index(after: at)...])
 }
