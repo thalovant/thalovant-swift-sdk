@@ -1,5 +1,14 @@
 # Maintenance Report
 
+
+## 2026-12-15 - Records Python reference 2638e2de626f
+
+thalovant-python-sdk#127 fixed `repr(ThalovantIdentity)` printing `user:password@` from `default_master` and `_redact_credentials` missing `https:/user:pw@host` and `https:\\user:pw@host`. Re-reviewed here: no leak of `default_master` userinfo in the identity's printed form; its URL redaction handles `https:/user:pw@host` and `https:\\user:pw@host`. No code changed; `contracts/sdk-parity.json` records the new reference digest so Python's release gate can pass.
+
+Verification: `check-sdk-parity.py --workspace . --release` over all eight local consumers: "SDK parity reference and all consumers acceptance records verified". Tests of this SDK were not run for this change (no code touched).
+
+Transparency Report: AI model Claude Sonnet 5.5 (Claude Code). Actions: read this SDK's identity printing and URL redaction, recorded the digest. Oversight: none yet; PR review pending, not merged by the agent.
+
 ## 2026-12-14: Python 0.14.2 parity round (0.13.5)
 
 Ported the six items of thalovant-python-sdk `docs/0.14.2-porting.md` (main `4c1bf61`, digest `1c4d9d53a07d`): detail from `message` and `fields` (`Errors.swift`), the port in `NativeSignIn.sameTarget` (`NativeSignIn.swift`), `default_master` redaction (`Identity.swift`) and the raw-authority cut in `redactedCredentials` (`Protocols.swift`), which `strippingURLUserinfo` (`ControlPlane.swift`) now uses. Intercom is not applicable; the unreachable-API item already held. `api-error-vectors.json` is re-vendored byte for byte. `contracts/sdk-parity.json` acknowledges the digest with recomputed hashes, and `contracts/conformance-results.json` was re-recorded with `THALOVANT_CONFORMANCE_OUT`.
