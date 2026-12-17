@@ -534,6 +534,8 @@ public struct ThalovantConnectionError: Error, CustomStringConvertible, Localize
     /// With `clientKeyRejected`: where another program reading the same
     /// identity likely keeps its key, when there is such a folder.
     public let otherKeyFolder: String?
+    /// A send that failed before any of it was written; see `QuestionWait`.
+    var notSent = false
 
     public init(_ message: String, kind: Kind = .other) {
         self.message = message

@@ -470,7 +470,23 @@ final class MemoryHub: @unchecked Sendable {
         var received: [String] = []
         var receivedData: [(String, JSONObject)] = []
         var lastSocket: MemorySocket?
+        var cutOn: String?
+        var answersQuestions = false
+        var questions: [String] = []
     }
+
+    /// Answer every utterance with `You said <text>` and the end of the turn.
+    var answersQuestions: Bool {
+        get { lock.locked { state.answersQuestions } }
+        set { lock.locked { state.answersQuestions = newValue } }
+    }
+    /// The text of every utterance the hub was sent, in order.
+    var questions: [String] { lock.locked { state.questions } }
+
+    /// Cut the connection as soon as a bus message of this type has arrived.
+    var cutOn: String? { get { lock.locked { state.cutOn } } set { lock.locked { state.cutOn = newValue } } }
+    /// Cut the current connection, with no close frame.
+    func cut() async { await lastSocket?.closeFromHub(0, lateMs: 0) }
 
     var staticKey: Data { get { lock.locked { state.staticKey } } set { lock.locked { state.staticKey = newValue } } }
     var offerKK: Bool { get { lock.locked { state.offerKK } } set { lock.locked { state.offerKK = newValue } } }
@@ -610,9 +626,29 @@ final class MemoryHub: @unchecked Sendable {
                 let message = try JSONDecoder().decode(HiveMessage.self, from: payload)
                 if let type = message.payload["type"]?.stringValue {
                     let data = message.payload["data"]?.objectValue ?? [:]
-                    lock.locked {
+                    let cut = lock.locked { () -> Bool in
                         state.received.append(type)
                         state.receivedData.append((type, data))
+                        return state.cutOn == type
+                    }
+                    var said: String?
+                    if type == ThalovantEvents.recognizerLoopUtterance,
+                       case .array(let spoken)? = data["utterances"], let text = spoken.first?.stringValue {
+                        said = text
+                        lock.locked { state.questions.append(text) }
+                    }
+                    if cut { return await socket.closeFromHub(0, lateMs: 0) }
+                    if let said, lock.locked({ state.answersQuestions }) {
+                        let context = message.payload["context"]?.objectValue ?? [:]
+                        let answers = [
+                            HiveWire.busMessage(type: "speak", data: ["utterance": .string("You said \(said)")], context: context),
+                            HiveWire.busMessage(type: "ovos.utterance.handled", data: [:], context: context),
+                        ]
+                        for answer in answers {
+                            for sealed in try responder.encrypt(JSONEncoder().encode(answer)) {
+                                await socket.toClientRaw(.data(sealed))
+                            }
+                        }
                     }
                 }
             }
