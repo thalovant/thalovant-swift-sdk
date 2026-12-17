@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.7
+
+- Automated patch release of the unreleased changes on `main` since v0.13.6.
+
 ## 0.13.7 — Unreleased
 
 - **A question waits for a connection that dropped.** When the link was up and went down, `ThalovantClient.ask` waits for it to come back (at most 6 seconds, never past the caller's own timeout) and then sends the question, instead of failing it at once. The same when the link dies before the first byte of the question is written. A question of which any part may have reached the hub is never sent again, so a command cannot run twice. A hub that was never reached, a refused key and a changed hub key still fail at once. Same rule as the Python SDK (thalovant-python-sdk #130) and the Thalovant Mini. Tests: `Tests/ThalovantSDKTests/QuestionOverADroppedLinkTests.swift`.
