@@ -613,7 +613,9 @@ public final class HiveMindWSSTransport: NSObject, HiveMindBusTransport, @unchec
     public func send(_ message: HiveMessage, encrypt: Bool = true) async throws {
         let (socket, connection, writer) = try lock.locked { () throws -> (any HiveSocket, NoiseConnection, NoiseSocketWriter) in
             guard encrypt, let socket = self.socket, handshakeCompleteFlag, let connection = negotiator?.connection, connection.ready else {
-                throw noiseError("HiveMind v3 messages require a completed Noise handshake and encryption.")
+                var failure = noiseError("HiveMind v3 messages require a completed Noise handshake and encryption.")
+                failure.notSent = encrypt
+                throw failure
             }
             return (socket, connection, self.writer)
         }

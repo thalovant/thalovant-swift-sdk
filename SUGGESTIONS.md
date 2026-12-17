@@ -50,3 +50,9 @@
   3. The 400 for an oversized `HEAD` head carries a body, where the brief says a HEAD answer carries none. Swift sends none.
 - **Proposal:** decide each in the brief, add a vector where it changes a verdict, and let every port follow.
 - **Impact:** low; these are pathological inputs. (1) is the only one that can change which sign-in method `auto` picks.
+
+## Hub-side deduplication of questions by request id
+
+- **Problem:** a question cut after its first byte cannot be resent safely, because the hub would run a second copy (a light switched twice, two timers).
+- **Proposal:** the hub remembers the `request_id` of each utterance it dispatched for a minute and drops a repeat, and says so in its HELLO; only then may the SDKs resend a written question.
+- **Impact:** medium effort, hub and all SDKs; closes the remaining case.
