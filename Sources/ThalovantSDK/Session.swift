@@ -618,21 +618,21 @@ public final class HubSession: @unchecked Sendable {
   /// never past `timeout`, and is then sent. One that may have reached the hub
   /// is never sent again.
   public func ask(
-    _ text: String, timeout: TimeInterval = 12, lang: String = "en-us", context: JSONObject = [:],
+    _ text: String, timeout: TimeInterval? = nil, lang: String = "en-us", context: JSONObject = [:],
     sessionId: String? = nil, requestId: String? = nil, replySettle: TimeInterval? = nil,
     emptyReplyWait: TimeInterval? = nil
   ) async throws -> ThalovantReply {
-    let deadline = questionClock() + timeout
+    let deadline = questionClock() + (timeout ?? 12)
     return try await call(obtain: { try await self.ensureForQuestion(deadline: deadline) }) {
       client, waited in
-      var left = timeout
+      var left = timeout ?? 12
       if waited {
         left = deadline - questionClock()
         guard left > 0 else { throw questionNotBackInTime() }
       }
-      return try await client.ask(
+      return try await client.askWithin(
         text, timeout: left, lang: lang, context: context, sessionId: sessionId,
-        requestId: requestId, replySettle: replySettle, emptyReplyWait: emptyReplyWait)
+        requestId: requestId, replySettle: replySettle, emptyReplyWait: emptyReplyWait, implicit: timeout == nil)
     }
   }
   public func emit(_ eventType: String, data: JSONObject = [:], context: JSONObject = [:])

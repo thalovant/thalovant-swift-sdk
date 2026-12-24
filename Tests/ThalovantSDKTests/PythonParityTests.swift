@@ -3,6 +3,21 @@ import XCTest
 @testable import ThalovantSDK
 
 final class PythonParityTests: XCTestCase {
+    func testOnlyOneMatchingRecoveryGrace() {
+        let state = AskState()
+        let notice = ThalovantEvent(name: "thalovant.runtime.waiting", data: [:],
+            context: ["request_id": .string("own"), "thalovant_interim": .bool(true)])
+        state.process(notice, requestId: "own")
+        XCTAssertEqual(state.grace, 0)
+        state.admit(until: ProcessInfo.processInfo.systemUptime + 12)
+        state.process(notice, requestId: "other")
+        XCTAssertEqual(state.grace, 0)
+        state.process(notice, requestId: "own")
+        state.process(notice, requestId: "own")
+        XCTAssertEqual(state.grace, 45)
+        XCTAssertTrue(state.snapshot().events.isEmpty)
+    }
+
     func testConfigNumbersRejectLossyCallerValuesBeforeIO() async throws {
         for value in [Double.nan, Double.infinity, -Double.infinity, 1e25] {
             for inPersonas in [false, true] {

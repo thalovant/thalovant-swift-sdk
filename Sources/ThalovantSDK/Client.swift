@@ -477,7 +477,7 @@ public final class ThalovantClient: @unchecked Sendable {
     /// deadline throws a `ThalovantTimeoutError` of kind `.other`.
     public func ask(
         _ text: String,
-        timeout: TimeInterval = 12,
+        timeout: TimeInterval? = nil,
         lang: String = "en-us",
         context: JSONObject = [:],
         sessionId: String? = nil,
@@ -485,6 +485,14 @@ public final class ThalovantClient: @unchecked Sendable {
         replySettle: TimeInterval? = nil,
         emptyReplyWait: TimeInterval? = nil
     ) async throws -> ThalovantReply {
+        try await askWithin(text, timeout: timeout ?? 12, lang: lang, context: context,
+            sessionId: sessionId, requestId: requestId, replySettle: replySettle,
+            emptyReplyWait: emptyReplyWait, implicit: timeout == nil)
+    }
+
+    func askWithin(_ text: String, timeout: TimeInterval, lang: String, context: JSONObject,
+        sessionId: String?, requestId: String?, replySettle: TimeInterval?,
+        emptyReplyWait: TimeInterval?, implicit: Bool) async throws -> ThalovantReply {
         let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prompt.isEmpty else {
             throw ThalovantRuntimeError("ask() requires a non-empty text prompt.")
@@ -497,7 +505,8 @@ public final class ThalovantClient: @unchecked Sendable {
         }
         try Task.checkCancellation()
         let started = ProcessInfo.processInfo.systemUptime
-        @Sendable func remaining() -> TimeInterval { max(0, timeout - (ProcessInfo.processInfo.systemUptime - started)) }
+        let state = AskState(utterancesInFlight: { [weak self] in self?.utterancesInFlight() ?? (1, 0, 0) })
+        @Sendable func remaining() -> TimeInterval { max(0, timeout + state.grace - (ProcessInfo.processInfo.systemUptime - started)) }
         let requestId = requestId ?? newRequestId()
         let correlation = try reserveRuntimeID(requestId, query: false)
         defer { correlation.close() }
@@ -509,7 +518,6 @@ public final class ThalovantClient: @unchecked Sendable {
             lang: lang,
             requestId: requestId
         )
-        let state = AskState(utterancesInFlight: { [weak self] in self?.utterancesInFlight() ?? (1, 0, 0) })
         let handlerId = transport.addBusHandler { [weak self] payload in
             guard let event = ThalovantEvent.fromBusPayload(payload) else { return }
             // The end of the turn is the one place a hub states what the
@@ -541,6 +549,7 @@ public final class ThalovantClient: @unchecked Sendable {
         let operation = Task {
             do {
                 try await self.deliverQuestion(deadline: started + timeout, closesBefore: closesBefore) {
+                    if implicit { state.admit(until: started + timeout) }
                     try await self.transport.emitBus(type: ThalovantEvents.recognizerLoopUtterance,
                         data: utterancePayload(text: prompt, lang: lang), context: correlatedContext)
                 }
@@ -548,8 +557,14 @@ public final class ThalovantClient: @unchecked Sendable {
         }
         defer { operation.cancel() }
         do {
-            try await state.progressGate.wait(timeout: remaining(),
-                timeoutError: ThalovantTimeoutError("Hub did not finish handling the utterance within the request budget."))
+            let initial = state.grace == 0
+            do {
+                try await state.progressGate.wait(timeout: remaining(),
+                    timeoutError: ThalovantTimeoutError("Hub did not finish handling the utterance within the request budget."))
+            } catch is ThalovantTimeoutError where initial && state.grace > 0 {
+                try await state.progressGate.wait(timeout: remaining(),
+                    timeoutError: ThalovantTimeoutError("Hub did not finish handling the utterance within the request budget."))
+            }
         } catch is ThalovantTimeoutError {
             let snapshot = state.snapshot()
             if snapshot.fragments.isEmpty && snapshot.failureEvent == nil && snapshot.softFailureEvent == nil && snapshot.operationFailure == nil {
@@ -709,6 +724,11 @@ final class AskState: @unchecked Sendable {
     private var operationFailure: Error?
     private var responseSessionId: String?
 
+    private var admittedUntil: TimeInterval = 0
+    private var queued = false
+    func admit(until deadline: TimeInterval) { lock.locked { admittedUntil = deadline } }
+    var grace: TimeInterval { lock.locked { queued ? 45 : 0 } }
+
     /// Opens when the utterance is handled or the first fragment arrives.
     let progressGate = AsyncGate()
     /// Opens when the first speak fragment arrives.
@@ -743,6 +763,11 @@ final class AskState: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         guard failureEvent == nil && operationFailure == nil else { return }
+        if event.name == "thalovant.runtime.waiting" {
+            if events.isEmpty, event.context["thalovant_interim"] == .bool(true),
+               ProcessInfo.processInfo.systemUptime < admittedUntil { queued = true }
+            return
+        }
         guard mediaBudget.accept(event) else { return }
         switch event.name {
         case ThalovantEvents.audioQueue:

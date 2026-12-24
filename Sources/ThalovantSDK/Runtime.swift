@@ -279,7 +279,7 @@ public final class ThalovantConversation: Sendable {
     init(client: ThalovantClient, sessionId: String, lang: String, context: JSONObject) {
         self.client = client; self.sessionId = sessionId; self.lang = lang; self.context = context
     }
-    public func ask(_ text: String, timeout: TimeInterval = 12, context: JSONObject = [:]) async throws -> ThalovantReply {
+    public func ask(_ text: String, timeout: TimeInterval? = nil, context: JSONObject = [:]) async throws -> ThalovantReply {
         try await client.ask(text, timeout: timeout, lang: lang, context: mergeRuntimeContext(self.context, context), sessionId: sessionId)
     }
     public func query(_ text: String, timeout: TimeInterval = 12, context: JSONObject = [:]) async throws -> ThalovantReply {

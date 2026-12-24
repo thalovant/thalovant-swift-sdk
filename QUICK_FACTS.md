@@ -13,3 +13,5 @@
 | Browser sign-in platforms | macOS and Linux; unavailable on iOS, tvOS, watchOS, visionOS (device login, or `NativeSignIn` + `ASWebAuthenticationSession`) |
 | SDK client id | `thalovant-sdk` (`BrowserLogin.sdkClientId`); device name `thalovant-swift-sdk on <hostname>` |
 | Shared vectors | `Tests/ThalovantSDKTests/Fixtures/*.json`, `browser-login-vectors.json` included (119 cases); results in `contracts/conformance-results.json` |
+
+**Managed hub recovery.** `ask` normally waits 12 seconds. Only a matching recovery notice before any answer grants up to 45 additional seconds once. An explicit `timeout` or cancellation still limits the call. The client never repeats the command.

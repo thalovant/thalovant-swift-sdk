@@ -36,3 +36,5 @@ No. A callback with a missing or wrong `state` gets a 400 and the wait goes on. 
 ## Does `print(result)` of a create result show the access key?
 
 Not from 0.13.3: `"\(result)"`, `String(reflecting:)` and `dump()` show the redacted view. 0.13.2 printed the raw hub and client records. Use `result.asJSON(includeSecrets: true)` on purpose to persist an identity.
+
+**Managed hub recovery.** `ask` normally waits 12 seconds. Only a matching recovery notice before any answer grants up to 45 additional seconds once. An explicit `timeout` or cancellation still limits the call. The client never repeats the command.
