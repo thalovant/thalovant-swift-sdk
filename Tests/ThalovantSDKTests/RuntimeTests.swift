@@ -60,8 +60,8 @@ final class RuntimeFake: HiveMindBusTransport, @unchecked Sendable {
         try await queryAction?()
         queryAnswer?(message)
     }
-    func deliver(_ name: String, text: String = "", request: String? = nil, session: String? = nil) {
-        let context = contextWithCorrelation([:], sessionId: session, requestId: request)
+    func deliver(_ name: String, text: String = "", request: String? = nil, session: String? = nil, interim: Bool = false) {
+        let context = contextWithCorrelation(interim ? ["thalovant_interim": .bool(true)] : [:], sessionId: session, requestId: request)
         let payload: JSONObject = ["type": .string(name), "data": .object(["utterance": .string(text)]), "context": .object(context)]
         for handler in lock.locked({ Array(buses.values) }) { handler(payload) }
     }

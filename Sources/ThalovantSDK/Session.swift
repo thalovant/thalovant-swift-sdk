@@ -301,7 +301,7 @@ public final class HubSession: @unchecked Sendable {
     }
   }
   private var isClosed: Bool { lock.locked { closed } }
-  private func acquire() async throws {
+  private func acquire(deadline: TimeInterval? = nil) async throws {
     while true {
       try Task.checkCancellation()
       let previous = lock.locked { () -> AsyncGate? in
@@ -313,7 +313,9 @@ public final class HubSession: @unchecked Sendable {
         return released
       }
       guard let previous else { return }
-      try await previous.wait(timeout: nil, timeoutError: nil)
+      let left = deadline.map { $0 - questionClock() }
+      if let left, left <= 0 { throw questionNotBackInTime() }
+      try await previous.wait(timeout: left, timeoutError: questionNotBackInTime())
     }
   }
   private func release() {
@@ -594,10 +596,11 @@ public final class HubSession: @unchecked Sendable {
   }
   private func call<T>(
     keepOnCancel: Bool = false,
+    deadline: TimeInterval? = nil,
     obtain: () async throws -> (client: ThalovantClient, waited: Bool),
     _ operation: (ThalovantClient, Bool) async throws -> T
   ) async throws -> T {
-    try await acquire()
+    try await acquire(deadline: deadline)
     defer { release() }
     let old = lock.locked { client }
     if old != nil && !alive(old) { await drop() }
@@ -622,17 +625,15 @@ public final class HubSession: @unchecked Sendable {
     sessionId: String? = nil, requestId: String? = nil, replySettle: TimeInterval? = nil,
     emptyReplyWait: TimeInterval? = nil
   ) async throws -> ThalovantReply {
+    try validateRuntimeTimeout(timeout ?? 12)
     let deadline = questionClock() + (timeout ?? 12)
-    return try await call(obtain: { try await self.ensureForQuestion(deadline: deadline) }) {
-      client, waited in
-      var left = timeout ?? 12
-      if waited {
-        left = deadline - questionClock()
-        guard left > 0 else { throw questionNotBackInTime() }
-      }
+    return try await call(deadline: deadline, obtain: { try await self.ensureForQuestion(deadline: deadline) }) {
+      client, _ in
+      let left = deadline - questionClock()
+      guard left > 0 else { throw questionNotBackInTime() }
       return try await client.askWithin(
         text, timeout: left, lang: lang, context: context, sessionId: sessionId,
-        requestId: requestId, replySettle: replySettle, emptyReplyWait: emptyReplyWait, implicit: timeout == nil)
+        requestId: requestId, replySettle: replySettle, emptyReplyWait: emptyReplyWait, implicit: timeout == nil, sessionClosed: { self.isClosed })
     }
   }
   public func emit(_ eventType: String, data: JSONObject = [:], context: JSONObject = [:])

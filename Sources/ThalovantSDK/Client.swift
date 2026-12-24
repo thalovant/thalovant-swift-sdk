@@ -492,7 +492,8 @@ public final class ThalovantClient: @unchecked Sendable {
 
     func askWithin(_ text: String, timeout: TimeInterval, lang: String, context: JSONObject,
         sessionId: String?, requestId: String?, replySettle: TimeInterval?,
-        emptyReplyWait: TimeInterval?, implicit: Bool) async throws -> ThalovantReply {
+        emptyReplyWait: TimeInterval?, implicit: Bool,
+        sessionClosed: @escaping @Sendable () -> Bool = { false }) async throws -> ThalovantReply {
         let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prompt.isEmpty else {
             throw ThalovantRuntimeError("ask() requires a non-empty text prompt.")
@@ -553,9 +554,21 @@ public final class ThalovantClient: @unchecked Sendable {
                     try await self.transport.emitBus(type: ThalovantEvents.recognizerLoopUtterance,
                         data: utterancePayload(text: prompt, lang: lang), context: correlatedContext)
                 }
-            } catch { state.failOperation(error, deadline: started + timeout, replySettle: replySettle, emptyReplyWait: emptyReplyWait) }
+            } catch { state.failOperation(error, deadline: started + timeout + state.grace, replySettle: replySettle, emptyReplyWait: emptyReplyWait) }
         }
-        defer { operation.cancel() }
+        // Only a queued command can hold the session beyond its usual
+        // deadline. A new peer cannot collect that command's reply.
+        let monitor = Task {
+            try await state.queuedGate.wait(timeout: nil, timeoutError: nil)
+            while !Task.isCancelled {
+                if sessionClosed() || !self.transport.connected {
+                    state.endDisconnectedWait()
+                    return
+                }
+                try await Task.sleep(nanoseconds: 200_000_000)
+            }
+        }
+        defer { operation.cancel(); monitor.cancel() }
         do {
             let initial = state.grace == 0
             do {
@@ -727,6 +740,14 @@ final class AskState: @unchecked Sendable {
     private var admittedUntil: TimeInterval = 0
     private var queued = false
     func admit(until deadline: TimeInterval) { lock.locked { admittedUntil = deadline } }
+    let queuedGate = AsyncGate()
+    func endDisconnectedWait() {
+        lock.locked {
+            guard queued, events.isEmpty, operationFailure == nil, failureEvent == nil else { return }
+            operationFailure = ThalovantConnectionError("Hub disconnected during recovery.")
+            progressGate.open(); replyGate.open(); terminalGate.open()
+        }
+    }
     var grace: TimeInterval { lock.locked { queued ? 45 : 0 } }
 
     /// Opens when the utterance is handled or the first fragment arrives.
@@ -765,7 +786,7 @@ final class AskState: @unchecked Sendable {
         guard failureEvent == nil && operationFailure == nil else { return }
         if event.name == "thalovant.runtime.waiting" {
             if events.isEmpty, event.context["thalovant_interim"] == .bool(true),
-               ProcessInfo.processInfo.systemUptime < admittedUntil { queued = true }
+               ProcessInfo.processInfo.systemUptime < admittedUntil { queued = true; queuedGate.open() }
             return
         }
         guard mediaBudget.accept(event) else { return }

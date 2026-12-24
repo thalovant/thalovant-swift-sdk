@@ -64,6 +64,30 @@ final class SessionInventoryTests: XCTestCase {
       identity: try ThalovantIdentity(json: identity), transport: fake, replySettle: 0,
       emptyReplyWait: 0)
   }
+  func testQueuedAskReleasesOnDisconnectAndBoundsAdmission() async throws {
+    let fake = RuntimeFake()
+    let connected = try client(fake)
+    let session = HubSession(connect: { connected }, warm: false)
+    let queued = AsyncGate()
+    fake.busAnswer = { [weak fake] _ in
+      fake?.deliver("thalovant.runtime.waiting", request: "one", interim: true)
+      queued.open()
+    }
+    let first = Task { try await session.ask("first", requestId: "one") }
+    defer { first.cancel() }
+    try await queued.wait(timeout: 2, timeoutError: ThalovantTimeoutError("first failed"))
+    do {
+      _ = try await session.ask("second", timeout: 0.05)
+      XCTFail("second question must expire in the queue")
+    } catch is ThalovantTimeoutError {}
+    await fake.disconnect()
+    do {
+      _ = try await first.value
+      XCTFail("expected disconnect")
+    } catch is ThalovantConnectionError {}
+    XCTAssertEqual(fake.emitted.count, 1)
+    await session.close()
+  }
   func testAmbiguousDispatchIsNotReplayedAndSubscriptionsSurviveReplacement() async throws {
     let first = RuntimeFake()
     let second = RuntimeFake()
