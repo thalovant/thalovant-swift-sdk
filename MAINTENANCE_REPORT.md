@@ -314,3 +314,5 @@ One review thread was still open on merged #42: the 0.10.4 changelog entry said 
 - **AI Model**: Claude Opus 5.5.
 - **Actions Taken**: Checked the thread against `main` (81acc01), rewrote one sentence of the 0.10.4 changelog entry, wrote this report and `AUDIT.md`, and replied on the thread.
 - **Oversight**: Run by an agent on the repository owner's request to handle every open CodeRabbit thread; merged through the normal CI gates. No release: `CHANGELOG.md` is not a release-relevant path for `auto-release.yml`.
+
+**Managed hub recovery.** Keep the deadline and correlation cases in Tests/ThalovantSDKTests/PythonParityTests.swift alongside the shared vectors.

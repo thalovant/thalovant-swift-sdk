@@ -37,7 +37,7 @@ Add the package to your `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/thalovant/thalovant-swift-sdk", from: "0.13.7"),
+    .package(url: "https://github.com/thalovant/thalovant-swift-sdk", from: "0.13.8"),
 ]
 ```
 
@@ -196,3 +196,7 @@ Report vulnerabilities as described in
 ## Licence
 
 MIT. See [LICENSE](LICENSE).
+
+## Waiting during managed hub recovery
+
+`ask` normally waits 12 seconds. Only a matching recovery notice before any answer grants up to 45 additional seconds once. An explicit `timeout` or cancellation still limits the call. The client never repeats the command.

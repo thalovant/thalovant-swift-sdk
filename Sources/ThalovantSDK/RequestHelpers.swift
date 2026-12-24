@@ -27,7 +27,7 @@ public func requestContext(_ context: JSONObject = [:], sttLang: String? = nil, 
 
 extension ThalovantClient {
     public func askWithHints(_ text: String, sttLang: String? = nil, pipeline: [String]? = nil, location: JSONObject? = nil,
-        timeout: TimeInterval = 12, lang: String = "en-us", context: JSONObject = [:], sessionId: String? = nil,
+        timeout: TimeInterval? = nil, lang: String = "en-us", context: JSONObject = [:], sessionId: String? = nil,
         requestId: String? = nil, replySettle: TimeInterval? = nil, emptyReplyWait: TimeInterval? = nil) async throws -> ThalovantReply {
         try await ask(text, timeout: timeout, lang: lang, context: requestContext(context, sttLang: sttLang, pipeline: pipeline, location: location) ?? [:],
             sessionId: sessionId, requestId: requestId, replySettle: replySettle, emptyReplyWait: emptyReplyWait)
