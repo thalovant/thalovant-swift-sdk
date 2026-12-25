@@ -1,5 +1,15 @@
 # Maintenance Report
 
+## 2026-12-25: review findings on merged pull requests (0.13.10)
+
+Before: 4 automated review comments on #60, #61 and #66 had no answer. Each was checked against `main` (5fbfcb7). Three were still true and are fixed here: the first connect of a session's question, a backslash in a password, and a test that opened a socket to port 1. The fourth (a combining mark after `@`) was fixed in 0.13.6. Found on the way: `MqttBrokerCredentials` printed the login in its `endpoint`; it no longer does.
+
+Changed: `Session.swift`, `Protocols.swift`, `Identity.swift`, their tests, `contracts/sdk-parity.json` (hashes of this repository's files; no reference digest added).
+
+Verification: on Linux (Swift 6.3.2), the 10 tests of `QuestionTimeoutTests` and `Parity0142Tests` pass; against unfixed `main` 3 of them fail, one for each fix (the question outlasted its 0.5 s timeout by 7.5 s there). The queued-question test passes on both and pins what must not change. 109 tests of the session, link, runtime, redaction and version classes pass. The full suite, Swift 5.10 and macOS run in CI. No production hub, no device.
+
+Transparency Report: AI model Claude Opus 5.6 (Claude Code). Actions: checked each comment against the code, wrote the fixes, the tests and these notes. Oversight: delegated task; CI and automated review on the pull request; no line-by-line human review before it was opened.
+
 ## 2026-12-24: a send that returns means the hub holds the session (0.13.9)
 
 Before: the fire-and-forget sends returned once their frame was written. On a first-contact (XX) link the hub answers this client's key only after the handshake, by keeping the link or closing it, so a send made right after `connect` returned as sent on a link the hub was closing. `healthcheck` and `doctor` called that link healthy.

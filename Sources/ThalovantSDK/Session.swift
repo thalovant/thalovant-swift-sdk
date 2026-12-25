@@ -545,10 +545,10 @@ public final class HubSession: @unchecked Sendable {
       group.cancelAll()
     }
   }
-  /// `ensure`, waited for no longer than `open` has left: an attempt that
-  /// outlasts the question's window is cancelled.
-  private func ensure(within open: QuestionWait) async throws -> ThalovantClient {
-    let limit = open.remaining()
+  /// `ensure`, waited for no longer than `limit` seconds: an attempt that
+  /// outlasts the question's window, or its timeout, is cancelled.
+  private func ensure(within limit: TimeInterval) async throws -> ThalovantClient {
+    guard limit > 0 else { throw questionNotBackInTime() }
     return try await withThrowingTaskGroup(of: ThalovantClient?.self) { group in
       group.addTask { try await self.ensure() }
       group.addTask {
@@ -563,15 +563,18 @@ public final class HubSession: @unchecked Sendable {
     }
   }
   /// A client to ask on. A link that was up and is down is waited for, inside
-  /// the question's window; see `QuestionWait`.
+  /// the question's window; see `QuestionWait`. No attempt, the first
+  /// included, outlasts `deadline`.
   private func ensureForQuestion(deadline: TimeInterval) async throws
     -> (client: ThalovantClient, waited: Bool)
   {
     var wait: QuestionWait?
     while true {
       do {
-        guard let open = wait else { return (try await ensure(), false) }
-        let connected = try await ensure(within: open)
+        guard let open = wait else {
+          return (try await ensure(within: deadline - questionClock()), false)
+        }
+        let connected = try await ensure(within: open.remaining())
         guard open.remaining() > 0 else { throw questionNotBackInTime() }
         return (connected, true)
       } catch {
@@ -607,6 +610,9 @@ public final class HubSession: @unchecked Sendable {
     let old = lock.locked { client }
     if old != nil && !alive(old) { await drop() }
     let (connected, waited) = try await obtain()
+    // Too late, but nothing was sent and nothing is wrong with the link: it
+    // stays, for the calls after this one.
+    if let deadline, deadline - questionClock() <= 0 { throw questionNotBackInTime() }
     do { return try await operation(connected, waited) } catch {
       let withdrawn = keepOnCancel && error is CancellationError
       // A refusal, or a request finished with nothing said, is the hub
@@ -631,8 +637,8 @@ public final class HubSession: @unchecked Sendable {
     let deadline = questionClock() + (timeout ?? 12)
     return try await call(deadline: deadline, obtain: { try await self.ensureForQuestion(deadline: deadline) }) {
       client, _ in
-      let left = deadline - questionClock()
-      guard left > 0 else { throw questionNotBackInTime() }
+      // A thousandth at least: a deadline that passes here is a timeout.
+      let left = max(0.001, deadline - questionClock())
       return try await client.askWithin(
         text, timeout: left, lang: lang, context: context, sessionId: sessionId,
         requestId: requestId, replySettle: replySettle, emptyReplyWait: emptyReplyWait, implicit: timeout == nil, sessionClosed: { self.isClosed })

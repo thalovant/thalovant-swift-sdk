@@ -45,7 +45,8 @@ public struct MqttBrokerCredentials: Equatable, Sendable {
 
     public func asJSON(includeSecrets: Bool = false) -> JSONObject {
         var data: JSONObject = [
-            "endpoint": .string(endpoint),
+            // As default_master: a broker address can carry user:pass@ too.
+            "endpoint": .string(includeSecrets ? endpoint : redactedCredentials(endpoint)),
             "tls": .bool(tls),
         ]
         if includeSecrets {
@@ -252,7 +253,7 @@ private func assertSecureIdentityFile(_ path: String) throws {
 
 extension MqttBrokerCredentials: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
     public var description: String {
-        "MqttBrokerCredentials(endpoint: \(endpoint), tls: \(tls), "
+        "MqttBrokerCredentials(endpoint: \(redactedCredentials(endpoint)), tls: \(tls), "
             + "username: <redacted>, password: <redacted>)"
     }
 
@@ -262,7 +263,7 @@ extension MqttBrokerCredentials: CustomStringConvertible, CustomDebugStringConve
         Mirror(
             self,
             children: [
-                "endpoint": endpoint,
+                "endpoint": redactedCredentials(endpoint),
                 "tls": tls,
                 "username": "<redacted>",
                 "password": "<redacted>",

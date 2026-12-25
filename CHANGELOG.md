@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.13.10
+
+Review findings on earlier pull requests that were still true.
+
+- **A question's `timeout` bounds the first connect of a `HubSession` too.** Waiting for the call before it already counted; a dial that hung did not, so the question could outlast its timeout by as long as the dial took. It now throws `ThalovantTimeoutError` in time and is not sent.
+- **A backslash in a password no longer hides it from the redaction.** `mqtt://user:p\w@host` kept `user:p\w@` in `asJSON()` and in printed identities. For schemes other than `http`, `https`, `ws`, `wss`, `ftp` and `file`, a backslash is now read as part of the login, as in the Python SDK.
+- **The MQTT `endpoint` of an identity printed without secrets** loses its `user:password@`, in `asJSON()`, `description` and the mirror, as `default_master` already did.
+
+Tests: `QuestionTimeoutTests`, `Parity0142Tests`. The test of an unreachable API no longer opens a socket.
+
 ## 0.13.9
 
 - **A send no longer returns as sent on a link the hub refused.** `emit`, `reply`, `sendUtterance`, `sendAction`, `sendCode`, `propagate`, `escalate` and `broadcast` on `ThalovantClient`, the sends of `ThalovantConversation`, `HubSession.emit` and `reply`, and `HiveMindWSSTransport.send` and `emitBus` returned as soon as their frame was written. After an XX handshake that is too early: this client's key travels in the last handshake message, a hub that accepts it says nothing, and a hub that pinned another key closes the link. The close arrived after the call had returned, and the message was lost without a word. Ports thalovant-python-sdk #134.
