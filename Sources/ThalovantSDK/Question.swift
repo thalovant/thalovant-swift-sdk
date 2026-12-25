@@ -23,6 +23,9 @@ func questionNotBackInTime() -> ThalovantTimeoutError {
     ThalovantTimeoutError("The hub link was not back in time; the question was not sent.")
 }
 
+/// A session's question ran out of time before it was handed to the client.
+struct QuestionHeldBack: Error {}
+
 /// One question's wait, opened by its first failure.
 struct QuestionWait: Sendable {
     /// From the first failure: after this, the question is not sent any more.

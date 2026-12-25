@@ -4,7 +4,7 @@
 
 Review findings on earlier pull requests that were still true.
 
-- **A question's `timeout` bounds the first connect of a `HubSession` too.** Waiting for the call before it already counted; a dial that hung did not, so the question could outlast its timeout by as long as the dial took. It now throws `ThalovantTimeoutError` in time and is not sent.
+- **A question's `timeout` bounds the first connect of a `HubSession` too.** Waiting for the call before it already counted; a dial that hung did not, so the question could outlast its timeout by as long as the dial took. It now throws `ThalovantTimeoutError` in time and is not sent. A `connect` closure of your own that ignores task cancellation can still hold it.
 - **A backslash in a password no longer hides it from the redaction.** `mqtt://user:p\w@host` kept `user:p\w@` in `asJSON()` and in printed identities. For schemes other than `http`, `https`, `ws`, `wss`, `ftp` and `file`, a backslash is now read as part of the login, as in the Python SDK.
 - **The MQTT `endpoint` of an identity printed without secrets** loses its `user:password@`, in `asJSON()`, `description` and the mirror, as `default_master` already did.
 

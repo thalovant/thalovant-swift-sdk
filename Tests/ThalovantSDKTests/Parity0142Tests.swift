@@ -84,6 +84,9 @@ final class Parity0142Tests: XCTestCase {
             // A backslash is part of the userinfo, except where the URL standard has it end the authority.
             (#"mqtt://zoe:p\w@host.example/x"#, "mqtt://host.example/x"),
             (#"mqtts://zoe:pw\@host.example"#, "mqtts://host.example"),
+            (#"mqtt:\\zoe:pw@host.example"#, #"mqtt:\\host.example"#),
+            // No `://`: a path, not a URL.
+            (#"C:\Users\zoe@example.com"#, #"C:\Users\zoe@example.com"#),
             (#"https://zoe:pw@host.example\path@x"#, #"https://host.example\path@x"#),
             ("wss://host.example", "wss://host.example"),
             ("wss://host.example/path?next=//x:y@z", "wss://host.example/path?next=//x:y@z"),

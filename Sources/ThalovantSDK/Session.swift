@@ -614,6 +614,8 @@ public final class HubSession: @unchecked Sendable {
     // stays, for the calls after this one.
     if let deadline, deadline - questionClock() <= 0 { throw questionNotBackInTime() }
     do { return try await operation(connected, waited) } catch {
+      // Nothing was sent and nothing is wrong with the link: it stays.
+      if error is QuestionHeldBack { throw questionNotBackInTime() }
       let withdrawn = keepOnCancel && error is CancellationError
       // A refusal, or a request finished with nothing said, is the hub
       // answering: the link is live.
@@ -637,8 +639,8 @@ public final class HubSession: @unchecked Sendable {
     let deadline = questionClock() + (timeout ?? 12)
     return try await call(deadline: deadline, obtain: { try await self.ensureForQuestion(deadline: deadline) }) {
       client, _ in
-      // A thousandth at least: a deadline that passes here is a timeout.
-      let left = max(0.001, deadline - questionClock())
+      let left = deadline - questionClock()
+      guard left > 0 else { throw QuestionHeldBack() }
       return try await client.askWithin(
         text, timeout: left, lang: lang, context: context, sessionId: sessionId,
         requestId: requestId, replySettle: replySettle, emptyReplyWait: emptyReplyWait, implicit: timeout == nil, sessionClosed: { self.isClosed })

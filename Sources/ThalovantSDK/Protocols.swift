@@ -300,10 +300,11 @@ func trimTrailingSlashes(_ value: String) -> String {
 /// backslashes (none needed for a special scheme: `https:user:pw@host` is
 /// `https://user:pw@host` to a URL reader), or after `//` with no scheme, with
 /// any leading whitespace (lenient parsers read all of these). A backslash ends
-/// it for a special scheme (or none written) only; for any other
-/// (`mqtt://user:p\w@host`) it is part of the userinfo.
+/// it for a special scheme (or none written) and in what has no `://`
+/// (`C:\dir\zoe@host` is a path); in any other (`mqtt://user:p\w@host`) it is
+/// part of the userinfo.
 private let urlAuthority = try! NSRegularExpression(
-    pattern: #"^([ \t\r\n]*(?:(?:https?|wss?|ftp|file):[/\\]*|//))([^/\\?#]*)|^([ \t\r\n]*(?!(?:https?|wss?|ftp|file):)[A-Za-z][A-Za-z0-9+.\-]*:[/\\]+)([^/?#]*)"#,
+    pattern: #"^([ \t\r\n]*(?!(?:https?|wss?|ftp|file):)[A-Za-z][A-Za-z0-9+.\-]*:(?=//)[/\\]+)([^/?#]*)|^([ \t\r\n]*(?:(?:https?|wss?|ftp|file):[/\\]*|[A-Za-z][A-Za-z0-9+.\-]*:[/\\]+|//))([^/\\?#]*)"#,
     options: [.caseInsensitive])
 
 /// `value` without the `user:password@` of its authority, and nothing else.
