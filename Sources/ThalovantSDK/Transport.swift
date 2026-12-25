@@ -812,8 +812,10 @@ public final class HiveMindWSSTransport: NSObject, HiveMindBusTransport, @unchec
             let saved = applicationWriteBarrier; applicationWriteBarrier = nil; return saved
         }
         #endif
+        let place = SendPlace.current
+        place?.wait()
         do {
-            try await writer.send(frames: {
+            try await writer.send(place: place, frames: {
                 let bytes = try JSONEncoder().encode(message)
                 return try connection.encrypt(bytes).map { .data($0) }
             }, write: { frame in
@@ -827,6 +829,8 @@ public final class HiveMindWSSTransport: NSObject, HiveMindBusTransport, @unchec
             })
         } catch is NoiseQueuedSendCancelled {
             throw CancellationError()
+        } catch let late as QuestionTooLate {
+            throw late.reason
         } catch is CancellationError {
             // Caller cancellation does not cancel an already admitted physical write.
             throw CancellationError()
@@ -1037,6 +1041,9 @@ public final class HiveMindWSSTransport: NSObject, HiveMindBusTransport, @unchec
 // A queued cancellation has not consumed a nonce or touched the socket.
 struct NoiseQueuedSendCancelled: Error {}
 
+/// A question's time ended while it waited for the writer.
+private struct SendPlaceExpired: Error {}
+
 private final class NoiseWriteState: @unchecked Sendable {
     private let lock = NSLock()
     private var cancelled = false, started = false, finished = false
@@ -1069,7 +1076,10 @@ actor NoiseSocketWriter {
               frames: @escaping @Sendable () throws -> [URLSessionWebSocketTask.Message]) async throws {
         try await send(frames: frames, write: { try await socket.send($0) })
     }
-    func send(frames: @escaping @Sendable () throws -> [URLSessionWebSocketTask.Message],
+    /// A question gives its `place` in line: its turn ends with its time, and
+    /// one given up in line is skipped.
+    func send(place: SendPlace? = nil,
+              frames: @escaping @Sendable () throws -> [URLSessionWebSocketTask.Message],
               write: @escaping @Sendable (URLSessionWebSocketTask.Message) async throws -> Void,
               onPhysicalFailure: @escaping @Sendable (Error) -> Void = { _ in }) async throws {
         let previous = tail
@@ -1087,6 +1097,7 @@ actor NoiseSocketWriter {
                 if let previous { try await previous.value }
                 // A skipped queued entry succeeds for its successor without consuming a nonce.
                 guard state.begin() else { completion.fail(NoiseQueuedSendCancelled()); return }
+                do { try place?.admit() } catch { completion.fail(error); return }
                 // Admission transfers ownership to this task; caller cancellation cannot cancel it.
                 let physical = Task {
                     for message in try frames() {
@@ -1120,6 +1131,11 @@ actor NoiseSocketWriter {
         tail = next
         do {
             try await withTaskCancellationHandler(operation: {
+                if let place {
+                    do { return try await completion.wait(timeout: place.left, timeoutError: SendPlaceExpired()) }
+                    catch is SendPlaceExpired where place.withdraw() { throw place.late() }
+                    catch is SendPlaceExpired { /* Being written: the write has its own limit. */ }
+                }
                 try await completion.wait(timeout: nil, timeoutError: nil)
             }, onCancel: { state.cancel() })
         } catch is CancellationError where Task.isCancelled && !state.hasStarted {

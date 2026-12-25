@@ -102,10 +102,7 @@ public struct ThalovantIdentity: Sendable {
         self.password = password
         self.defaultMaster = trimTrailingSlashes(master)
         self.siteId = siteId
-        self.defaultPort = positivePort(
-            first(json, "default_port", "defaultPort", "hub_http_port", "port"),
-            fallback: 5679
-        )
+        self.defaultPort = try identityPort(json)
         self.defaultPath = normalizeIdentityPath(
             optionalString(first(json, "default_path", "defaultPath", "hub_http_path", "path", "uri_path"))
         )
@@ -204,17 +201,25 @@ public struct ThalovantIdentity: Sendable {
     }
 }
 
-private func positivePort(_ value: JSONValue?, fallback: Int) -> Int {
-    guard let value else { return fallback }
-    let parsed: Int?
-    switch value {
-    case .integer(let number): parsed = number
-    case .number(let number) where number == number.rounded(): parsed = Int(number)
-    case .string(let text): parsed = Int(text.trimmingCharacters(in: .whitespacesAndNewlines))
-    default: parsed = nil
+/// The port under the first of its spellings that holds one: a blank one hides
+/// no other. 5679 without any.
+private func identityPort(_ json: JSONObject) throws -> Int {
+    for name in ["default_port", "defaultPort", "port", "hub_http_port"] {
+        let port: Int?
+        switch json[name] {
+        case nil, .null: continue
+        case .integer(let number): port = number
+        case .number(let number): port = Int(exactly: number)
+        case .string(let text):
+            let written = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if written.isEmpty { continue }
+            port = Int(written)
+        default: port = nil
+        }
+        guard let port else { throw ThalovantIdentityError("Identity field must be an integer: \(name)") }
+        return port > 0 ? port : 5679
     }
-    guard let parsed, parsed > 0 else { return fallback }
-    return parsed
+    return 5679
 }
 
 private func normalizeIdentityPath(_ value: String?) -> String {

@@ -2,13 +2,13 @@
 
 ## 2026-12-25: review findings on merged pull requests (0.13.10)
 
-Before: 4 automated review comments on #60, #61 and #66 had no answer. Each was checked against `main` (5fbfcb7). Three were still true and are fixed here: the first connect of a session's question, a backslash in a password, and a test that opened a socket to port 1. The fourth (a combining mark after `@`) was fixed in 0.13.6. Found on the way: `MqttBrokerCredentials` printed the login in its `endpoint`; it no longer does.
+Before: 4 automated review comments on #60, #61 and #66 had no answer. Each was checked against `main` (5fbfcb7). Three were still true and are fixed here: the first connect of a session's question, a backslash in a password, and a test that opened a socket to port 1. The fourth (a combining mark after `@`) was fixed in 0.13.6. Found on the way: `MqttBrokerCredentials` printed the login in its `endpoint`; it no longer does. The last rules of the Python reference (thalovant-python-sdk #135, `docs/question-deadlines-porting.md`) are ported with them: one window for the session and its client, the time asked again before a message is sealed, newer proof of a link, bounded closes, redaction, printed forms and the identity's port.
 
 An older comment on #57 (a login in `default_master` shown when a create result is printed) was fixed in 0.13.5; `ReflectionRedactionTests` now covers it.
 
-Changed: `Session.swift`, `Protocols.swift`, `Identity.swift`, their tests, `contracts/sdk-parity.json` (hashes of this repository's files; no reference digest added).
+Changed: `Question.swift`, `Session.swift`, `Client.swift`, `Transport.swift`, `Protocols.swift`, `Identity.swift`, `ControlPlane.swift`, their tests, `contracts/sdk-parity.json` (hashes of this repository's files; reference digest 6b71813d4c50 added).
 
-Verification: on Linux (Swift 6.3.2), the 10 tests of `QuestionTimeoutTests` and `Parity0142Tests` pass; against unfixed `main` 3 of them fail, one for each fix (the question outlasted its 0.5 s timeout by 7.5 s there). The queued-question test passes on both and pins what must not change. 109 tests of the session, link, runtime, redaction and version classes pass. The full suite, Swift 5.10 and macOS run in CI. No production hub, no device.
+Verification: on Linux (Swift 6.3.2), the 10 tests of `QuestionTimeoutTests` and `Parity0142Tests` pass; against unfixed `main` 3 of them fail, one for each fix (the question outlasted its 0.5 s timeout by 7.5 s there). The queued-question test passes on both and pins what must not change. 109 tests of the session, link, runtime, redaction and version classes pass. Of the tests taken from Python for this round, 8 fail on the branch before the port, 1 passes on both and 2 cannot compile there. The full suite passed after the port, 581 of 581; one small change came after it (a question given up before it got in line), its new test fails without that change, and the 117 tests of the classes it touches pass on the final code. Swift 5.10 and macOS run in CI. No production hub, no device.
 
 Transparency Report: AI model Claude Opus 5.6 (Claude Code). Actions: checked each comment against the code, wrote the fixes, the tests and these notes. Oversight: delegated task; CI and automated review on the pull request; no line-by-line human review before it was opened.
 

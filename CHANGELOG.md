@@ -4,11 +4,16 @@
 
 Review findings on earlier pull requests that were still true.
 
-- **A question's `timeout` bounds the first connect of a `HubSession` too.** Waiting for the call before it already counted; a dial that hung did not, so the question could outlast its timeout by as long as the dial took. It now throws `ThalovantTimeoutError` in time and is not sent. A `connect` closure of your own that ignores task cancellation can still hold it.
-- **A backslash in a password no longer hides it from the redaction.** `mqtt://user:p\w@host` kept `user:p\w@` in `asJSON()` and in printed identities. For schemes other than `http`, `https`, `ws`, `wss`, `ftp` and `file`, a backslash is now read as part of the login, as in the Python SDK.
+- **A question's `timeout` bounds the first connect of a `HubSession` too.** Waiting for the call before it already counted; a dial that hung did not, so the question could outlast its timeout by as long as the dial took. It now throws `ThalovantTimeoutError` in time and is not sent. A `connect` closure of your own that ignores task cancellation can still hold it. Closing a dead link before the question counts too; a slow close goes on in the background.
+- **One recovery window of 6 seconds per question.** The session and its client each opened one, so a question whose link dropped twice could wait 12 seconds. When a window ends in vain, the next question fails at once, unless a link came up since it opened.
+- **A question that is still in line behind another message is never written late.** Out of time, past its recovery window or cancelled, it leaves the line, and the session keeps its link; so does one given up before it got in line. When only the window ended, the error is now a `ThalovantConnectionError`; at the timeout it stays a `ThalovantTimeoutError`.
+- **An identity's port** is the first of `default_port`, `defaultPort`, `port` and `hub_http_port` that is not blank. An empty or null one hid the others, and `hub_http_port` came before `port`. **A port that is no number is now refused** with `ThalovantIdentityError`; it was replaced by 5679 without a word.
+- **Redaction cuts `user:password@` and nothing else**, by the same rules as the Python SDK. Control characters before a URL no longer hide a login, tabs and line breaks stay, and `mqtt:///topic@name` keeps its path. In `https://user:pw@host\path@x` everything up to the last `@` now goes. A printed `SelectedHubEndpoint` shows no login.
+- **A printed create result leaves `client` out**, as in the Python SDK. `asJSON()` still has it, without its secrets.
+- **A backslash in a password no longer hides it from the redaction.** `mqtt://user:p\w@host` kept `user:p\w@` in `asJSON()` and in printed identities. After `//` a backslash is now read as part of the login, as in the Python SDK.
 - **The MQTT `endpoint` of an identity printed without secrets** loses its `user:password@`, in `asJSON()`, `description` and the mirror, as `default_master` already did.
 
-Tests: `QuestionTimeoutTests`, `Parity0142Tests`. The test of an unreachable API no longer opens a socket.
+Tests: `QuestionTimeoutTests`, `QuestionDeadlineTests`, `Parity0142Tests`. The test of an unreachable API no longer opens a socket.
 
 ## 0.13.9
 

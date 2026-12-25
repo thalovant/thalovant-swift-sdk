@@ -36,7 +36,12 @@ final class RuntimeFake: HiveMindBusTransport, @unchecked Sendable {
         if let failure = connectError { throw failure }
         lock.locked { online = true }
     }
-    func disconnect() async { lock.locked { online = false } }
+    /// When set, a close goes on until it opens.
+    var closing: AsyncGate?
+    func disconnect() async {
+        lock.locked { online = false }
+        try? await closing?.wait(timeout: nil, timeoutError: nil)
+    }
     func addBusHandler(_ handler: @escaping (JSONObject) -> Void) -> UUID {
         let id = UUID(); lock.locked { buses[id] = handler }; return id
     }

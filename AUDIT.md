@@ -3,15 +3,14 @@
 Known issues, technical debt and review decisions, each tied to the code that shows it.
 
 
-## 2026-12-25 - Fixed in 0.13.10: a dial that outlasted the question's timeout, a password with a backslash; open: two recovery windows
+## 2026-12-25 - Fixed in 0.13.10: a dial that outlasted the question's timeout, a password with a backslash; open: closures that ignore cancellation
 
-`HubSession.ensureForQuestion` (`Session.swift`) bounded every attempt but the first. `urlAuthority` (`Protocols.swift`) ended every authority at a backslash, so `mqtt://user:p\w@host` was returned as it was. Tests: `QuestionTimeoutTests`, `Parity0142Tests`.
+`HubSession.ensureForQuestion` (`Session.swift`) bounded every attempt but the first. `urlAuthority` (`Protocols.swift`) ended every authority at a backslash, so `mqtt://user:p\w@host` was returned as it was. `QuestionBudget` (`Question.swift`) now carries one deadline and one window through the session and the client, and `SendPlace` asks the time again before a message is sealed (`NoiseSocketWriter.send`). Tests: `QuestionTimeoutTests`, `QuestionDeadlineTests`, `Parity0142Tests`.
 
 Open:
 
 - A `connect` closure passed to `HubSession` must react to task cancellation; one that does not can still hold a question past its timeout.
-- `HubSession.ask` and `ThalovantClient.ask` each open their own 6-second recovery window (`ensureForQuestion`; `deliverQuestion`, `Client.swift`), so a question whose link drops twice can wait up to about 12 seconds, never past its `timeout`. The .NET and Kotlin SDKs share one window.
-- A URL that starts with a control character other than tab, newline or carriage return keeps its login in the redacted output (`\0https://user:pw@host`).
+- A question with a timeout under about 260 ms gets no second attempt after a dropped link (`QuestionWait.nextPause`). Kept: it is the same in every SDK, and a pause that short has no room for a redial.
 
 ## 2026-12-24 - Fixed in 0.13.9: a send returned as sent on a link the hub refused; open: questions and `connect` on such a link
 

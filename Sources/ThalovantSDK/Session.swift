@@ -202,7 +202,9 @@ public final class HubSession: @unchecked Sendable {
   private var up = false
   /// Whether this session has had a link since a question last waited for one
   /// in vain: only then does a question wait for the link.
-  private var linkProven = false
+  private let linkProof = LinkProof()
+  /// Opens when the close of the last client let go of is done, while one runs in the background.
+  private var oldLink: AsyncGate?
   private var refusedSince: TimeInterval?
   private var watchers = [UUID: AsyncStream<Bool>.Continuation]()
   private let closedGate = AsyncGate()
@@ -314,8 +316,8 @@ public final class HubSession: @unchecked Sendable {
       }
       guard let previous else { return }
       let left = deadline.map { $0 - questionClock() }
-      if let left, left <= 0 { throw questionNotBackInTime() }
-      try await previous.wait(timeout: left, timeoutError: questionNotBackInTime())
+      if let left, left <= 0 { throw questionNotSentInTime() }
+      try await previous.wait(timeout: left, timeoutError: questionNotSentInTime())
     }
   }
   private func release() {
@@ -338,7 +340,9 @@ public final class HubSession: @unchecked Sendable {
   }
   /// `hungUp` is the session itself being closed; anything else that drops a
   /// client is not the caller hanging up on a reply still waiting on it.
-  private func drop(hungUp: Bool = false) async {
+  /// With a `limit`, the close is waited for no later than that; past it, the
+  /// close goes on in the background, and the next dial waits for it.
+  private func drop(hungUp: Bool = false, until limit: TimeInterval? = nil) async {
     let old = lock.locked { () -> ThalovantClient? in
       let old = client
       client = nil
@@ -349,10 +353,30 @@ public final class HubSession: @unchecked Sendable {
       return old
     }
     setState(false)
-    if hungUp { await old?.close() } else { await old?.letGo() }
+    if let old { await end(old, hungUp: hungUp, until: limit) }
+    if limit == nil { try? await lock.locked({ oldLink })?.wait(timeout: nil, timeoutError: nil) }
+  }
+  private func end(_ old: ThalovantClient, hungUp: Bool = false, until limit: TimeInterval?) async {
+    guard let limit else {
+      if hungUp { await old.close() } else { await old.letGo() }
+      return
+    }
+    let gate = AsyncGate()
+    let before = lock.locked { () -> AsyncGate? in
+      let before = oldLink
+      oldLink = gate
+      return before
+    }
+    Task {
+      try? await before?.wait(timeout: nil, timeoutError: nil)
+      await old.letGo()
+      gate.open()
+      lock.locked { if oldLink === gate { oldLink = nil } }
+    }
+    try? await gate.wait(timeout: max(0, limit - questionClock()), timeoutError: nil)
   }
   /// Lets go of a client that never became the session's, or stopped being it.
-  private func retire(_ stale: ThalovantClient) async {
+  private func retire(_ stale: ThalovantClient, until limit: TimeInterval?) async {
     lock.locked {
       guard client === stale else { return }
       client = nil
@@ -361,14 +385,15 @@ public final class HubSession: @unchecked Sendable {
         listener.bound = nil
       }
     }
-    await stale.letGo()
+    await end(stale, until: limit)
   }
-  private func ensure(settle: Bool = false) async throws -> ThalovantClient {
+  private func ensure(settle: Bool = false, until limit: TimeInterval? = nil) async throws -> ThalovantClient {
     let held = try lock.locked { () throws -> ThalovantClient? in
       guard !closed else { throw ThalovantConnectionError("Hub session is closed") }
       return client
     }
     if let held { return held }
+    try await lock.locked({ oldLink })?.wait(timeout: nil, timeoutError: nil)
     var fresh: ThalovantClient?
     do {
       let connected = try await makeClient()
@@ -388,8 +413,8 @@ public final class HubSession: @unchecked Sendable {
         nextRetry = 0
         wait = policy.retrySeconds
         refusedSince = nil
-        linkProven = true
       }
+      linkProof.cameUp()
       setState(true)
       return connected
     } catch {
@@ -397,7 +422,7 @@ public final class HubSession: @unchecked Sendable {
         nextRetry = clock() + wait
         wait = policy.nextWait(wait)
       }
-      if let fresh { await retire(fresh) }
+      if let fresh { await retire(fresh, until: limit) }
       throw error
     }
   }
@@ -545,48 +570,37 @@ public final class HubSession: @unchecked Sendable {
       group.cancelAll()
     }
   }
-  /// `ensure`, waited for no longer than `limit` seconds: an attempt that
-  /// outlasts the question's window, or its timeout, is cancelled.
-  private func ensure(within limit: TimeInterval) async throws -> ThalovantClient {
-    guard limit > 0 else { throw questionNotBackInTime() }
+  /// `ensure`, waited for no longer than the question may still be written: an
+  /// attempt that outlasts its window, or its timeout, is cancelled.
+  private func ensure(for question: QuestionBudget) async throws -> ThalovantClient {
+    let sendBy = question.sendBy
+    let limit = sendBy - questionClock()
+    guard limit > 0 else { throw question.tooLate() }
     return try await withThrowingTaskGroup(of: ThalovantClient?.self) { group in
-      group.addTask { try await self.ensure() }
+      group.addTask { try await self.ensure(until: sendBy) }
       group.addTask {
         try await Task.sleep(nanoseconds: UInt64(limit * 1_000_000_000))
         return nil
       }
       defer { group.cancelAll() }
       guard let first = try await group.next(), let connected = first else {
-        throw questionNotBackInTime()
+        throw question.tooLate()
       }
       return connected
     }
   }
   /// A client to ask on. A link that was up and is down is waited for, inside
   /// the question's window; see `QuestionWait`. No attempt, the first
-  /// included, outlasts `deadline`.
-  private func ensureForQuestion(deadline: TimeInterval) async throws
-    -> (client: ThalovantClient, waited: Bool)
-  {
-    var wait: QuestionWait?
+  /// included, outlasts the question's timeout.
+  private func ensureForQuestion(_ question: QuestionBudget) async throws -> ThalovantClient {
     while true {
       do {
-        guard let open = wait else {
-          return (try await ensure(within: deadline - questionClock()), false)
-        }
-        let connected = try await ensure(within: open.remaining())
-        guard open.remaining() > 0 else { throw questionNotBackInTime() }
-        return (connected, true)
+        let connected = try await ensure(for: question)
+        guard questionClock() < question.sendBy else { throw question.tooLate() }
+        return connected
       } catch {
-        guard !isClosed, lock.locked({ linkProven }), questionWorthWaitingFor(error) else {
-          throw error
-        }
-        var open = wait ?? QuestionWait(deadline: deadline)
-        guard let pause = open.nextPause() else {
-          if open.whole { lock.locked { linkProven = false } }
-          throw error
-        }
-        wait = open
+        guard !isClosed, linkProof.holds, questionWorthWaitingFor(error) else { throw error }
+        guard let pause = question.nextPause(doubting: linkProof) else { throw error }
         try await closedGate.wait(timeout: pause, timeoutError: nil)
         if isClosed { throw error }
       }
@@ -596,32 +610,33 @@ public final class HubSession: @unchecked Sendable {
     keepOnCancel: Bool = false, _ operation: (ThalovantClient) async throws -> T
   ) async throws -> T {
     try await call(
-      keepOnCancel: keepOnCancel, obtain: { (try await self.ensure(), false) },
-      { client, _ in try await operation(client) })
+      keepOnCancel: keepOnCancel, question: nil, obtain: { try await self.ensure() }, operation)
   }
   private func call<T>(
     keepOnCancel: Bool = false,
-    deadline: TimeInterval? = nil,
-    obtain: () async throws -> (client: ThalovantClient, waited: Bool),
-    _ operation: (ThalovantClient, Bool) async throws -> T
+    question: QuestionBudget?,
+    obtain: () async throws -> ThalovantClient,
+    _ operation: (ThalovantClient) async throws -> T
   ) async throws -> T {
-    try await acquire(deadline: deadline)
+    try await acquire(deadline: question?.deadline)
     defer { release() }
     let old = lock.locked { client }
-    if old != nil && !alive(old) { await drop() }
-    let (connected, waited) = try await obtain()
+    if old != nil && !alive(old) { await drop(until: question?.deadline) }
+    let connected = try await obtain()
     // Too late, but nothing was sent and nothing is wrong with the link: it
     // stays, for the calls after this one.
-    if let deadline, deadline - questionClock() <= 0 { throw questionNotBackInTime() }
-    do { return try await operation(connected, waited) } catch {
+    if let question, question.deadline <= questionClock() { throw questionNotSentInTime() }
+    do { return try await operation(connected) } catch {
       // Nothing was sent and nothing is wrong with the link: it stays.
-      if error is QuestionHeldBack { throw questionNotBackInTime() }
+      if question?.heldBack == true, connected.transport.connected, connected.transport.handshakeComplete { throw error }
+      // The client waited a whole window in vain; the session does not wait another.
+      if let window = question?.spentWindow { linkProof.spent(window) }
       let withdrawn = keepOnCancel && error is CancellationError
       // A refusal, or a request finished with nothing said, is the hub
       // answering: the link is live.
       let silent = (error as? ThalovantTimeoutError)?.kind == .noReply
       if !withdrawn && !silent && !(error is ThalovantRuntimeError) && !(error is ThalovantPolicyDeniedError) {
-        await drop()
+        await drop(until: question?.deadline)
       }
       throw error
     }
@@ -636,14 +651,17 @@ public final class HubSession: @unchecked Sendable {
     emptyReplyWait: TimeInterval? = nil
   ) async throws -> ThalovantReply {
     try validateRuntimeTimeout(timeout ?? 12)
-    let deadline = questionClock() + (timeout ?? 12)
-    return try await call(deadline: deadline, obtain: { try await self.ensureForQuestion(deadline: deadline) }) {
-      client, _ in
-      let left = deadline - questionClock()
-      guard left > 0 else { throw QuestionHeldBack() }
+    let question = QuestionBudget(deadline: questionClock() + (timeout ?? 12))
+    return try await call(question: question, obtain: { try await self.ensureForQuestion(question) }) {
+      client in
+      let left = question.deadline - questionClock()
+      guard left > 0 else {
+        question.holdBack()
+        throw questionNotSentInTime()
+      }
       return try await client.askWithin(
         text, timeout: left, lang: lang, context: context, sessionId: sessionId,
-        requestId: requestId, replySettle: replySettle, emptyReplyWait: emptyReplyWait, implicit: timeout == nil, sessionClosed: { self.isClosed })
+        requestId: requestId, replySettle: replySettle, emptyReplyWait: emptyReplyWait, implicit: timeout == nil, sessionClosed: { self.isClosed }, question: question)
     }
   }
   /// `ThalovantClient.emit` on a live link: returning means the event was

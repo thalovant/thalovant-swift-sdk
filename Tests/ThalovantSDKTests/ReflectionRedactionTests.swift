@@ -59,7 +59,11 @@ final class ReflectionRedactionTests: XCTestCase {
         let result = try makeResult()
         assertClean("result", result)
         let text = "\(result)"
-        XCTAssertTrue(text.contains("client-1") && text.contains("home.example.com"))
+        XCTAssertTrue(text.contains("hub-1") && text.contains("home.example.com"))
+        // As in the Python SDK, the created client is left out of what is printed.
+        for view in views(result) { XCTAssertFalse(view.contains("client-1"), view) }
+        assertClean("endpoint", result.endpoint as Any)
+        XCTAssertTrue("\(result.asJSON())".contains("client-1"))
         // The stored values and the explicit form are unchanged.
         XCTAssertEqual(result.identity.accessKey, "LEAK-ACCESS-KEY")
         XCTAssertEqual(result.identity.defaultMaster, "wss://zoe:LEAK-MASTER@home.example.com")

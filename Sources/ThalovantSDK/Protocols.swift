@@ -21,6 +21,19 @@ public struct SelectedHubEndpoint: Equatable, Sendable {
     }
 }
 
+/// Printed without the credentials the endpoint may be written with.
+extension SelectedHubEndpoint: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    public var description: String {
+        "SelectedHubEndpoint(hubProtocol: \(hubProtocol.rawValue), endpoint: \(redactedCredentials(endpoint)))"
+    }
+
+    public var debugDescription: String { description }
+
+    public var customMirror: Mirror {
+        Mirror(self, children: ["hubProtocol": hubProtocol, "endpoint": redactedCredentials(endpoint)], displayStyle: .struct)
+    }
+}
+
 /// Which data-plane protocols a hub has enabled
 /// (`spec.protocols.{wss,http,mqtt}.enabled`; WSS defaults to enabled).
 public struct HubProtocolSettings: Equatable, Sendable {
@@ -296,42 +309,36 @@ func trimTrailingSlashes(_ value: String) -> String {
     return result
 }
 
-/// The authority of a URL: after `scheme:` and one or more slashes or
-/// backslashes (none needed for a special scheme: `https:user:pw@host` is
-/// `https://user:pw@host` to a URL reader), or after `//` with no scheme, with
-/// any leading whitespace (lenient parsers read all of these). A backslash ends
-/// it for a special scheme (or none written) and in what has no `://`
-/// (`C:\dir\zoe@host` is a path); in any other (`mqtt://user:p\w@host`) it is
-/// part of the userinfo.
-private let urlAuthority = try! NSRegularExpression(
-    pattern: #"^([ \t\r\n]*(?!(?:https?|wss?|ftp|file):)[A-Za-z][A-Za-z0-9+.\-]*:(?=//)[/\\]+)([^/?#]*)|^([ \t\r\n]*(?:(?:https?|wss?|ftp|file):[/\\]*|[A-Za-z][A-Za-z0-9+.\-]*:[/\\]+|//))([^/\\?#]*)"#,
+/// A URL reader skips control characters and spaces before a URL.
+private let urlLead = #"[\u0000-\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]*"#
+private let userinfo = try! NSRegularExpression(
+    pattern: "^(" + urlLead + #"(?:[A-Za-z][A-Za-z0-9+.\-]*:)?//)[^/?#]*@"#)
+/// A special scheme takes any number of slashes: `https:user:pw@host` is
+/// `https://user:pw@host` to a URL reader. Another scheme has an authority only
+/// after two: in `mqtt:/zoe@host` and `mqtt:///topic@name` the `@` is in the path.
+private let looseUserinfo = try! NSRegularExpression(
+    pattern: "^(" + urlLead + #"(?:(?:https?|wss?|ftp|file):[/\\]*|[A-Za-z][A-Za-z0-9+.\-]*:[/\\]{2}))[^/\\?#]*@"#,
     options: [.caseInsensitive])
 
-/// `value` without the `user:password@` of its authority, and nothing else.
+/// `value` without the `user:password@` of its authority.
 ///
-/// Only the userinfo (up to the authority's last `@`) is cut, so the host is
-/// kept as written: a port that is no number, an empty host or a broken IPv6
-/// literal does not make the value unparseable and so unredacted, and nothing
-/// gains or loses a trailing slash. A copy without tabs and newlines is read
-/// too, as the WHATWG URL parser drops them. A value with no userinfo, or that
-/// is no URL, is returned exactly as given. As thalovant-python-sdk 0.14.2's
-/// `_redact_credentials` (and the Node, Go, .NET and Kotlin SDKs) cut it.
+/// Only the userinfo is cut out, up to and with the last `@` of the authority;
+/// every other character stays as written, so an IPv6 address keeps its
+/// brackets and a port that is no number does not hide the credentials. Control
+/// characters before the URL do not hide them either. A URL reader drops tabs
+/// and line breaks before it reads a URL, so the userinfo is looked for in a
+/// copy without them and cut out of the original. The query and the fragment
+/// are not redacted. The same rules as thalovant-python-sdk's
+/// `_redact_credentials`.
 func redactedCredentials(_ value: String) -> String {
-    if let cut = cuttingUserinfo(value) { return cut }
-    var scalars = String.UnicodeScalarView()
-    scalars.append(contentsOf: value.unicodeScalars.filter { $0 != "\t" && $0 != "\n" && $0 != "\r" })
-    let squeezed = String(scalars)
-    if squeezed != value, let cut = cuttingUserinfo(squeezed) { return cut }
-    return value
-}
-
-private func cuttingUserinfo(_ value: String) -> String? {
-    let whole = NSRange(value.startIndex..., in: value)
-    guard let match = urlAuthority.firstMatch(in: value, range: whole),
-          let prefix = Range(match.range(at: 1), in: value) ?? Range(match.range(at: 3), in: value),
-          let authority = Range(match.range(at: 2), in: value) ?? Range(match.range(at: 4), in: value),
-          let at = value.unicodeScalars[authority].lastIndex(of: "@") else { return nil }
-    // Searched by Unicode scalar: `@` followed by a combining mark or a variation selector is one
-    // `Character`, which a search by `Character` does not find as `@`.
-    return String(value[prefix]) + String(value.unicodeScalars[value.unicodeScalars.index(after: at)...])
+    // By UTF-16 unit, not by `Character`: CR LF is one `Character`, and so is
+    // an `@` with a combining mark after it.
+    let units = Array(value.utf16)
+    let kept = units.indices.filter { units[$0] != 9 && units[$0] != 10 && units[$0] != 13 }
+    let flat = String(decoding: kept.map { units[$0] }, as: UTF16.self)
+    let whole = NSRange(location: 0, length: kept.count)
+    guard let match = userinfo.firstMatch(in: flat, range: whole) ?? looseUserinfo.firstMatch(in: flat, range: whole)
+    else { return value }
+    let from = kept[NSMaxRange(match.range(at: 1))], to = kept[NSMaxRange(match.range) - 1] + 1
+    return String(decoding: units[..<from] + units[to...], as: UTF16.self)
 }
