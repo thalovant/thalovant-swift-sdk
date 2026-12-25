@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.13.9
+
+- **A send no longer returns as sent on a link the hub refused.** `emit`, `reply`, `sendUtterance`, `sendAction`, `sendCode`, `propagate`, `escalate` and `broadcast` on `ThalovantClient`, the sends of `ThalovantConversation`, `HubSession.emit` and `reply`, and `HiveMindWSSTransport.send` and `emitBus` returned as soon as their frame was written. After an XX handshake that is too early: this client's key travels in the last handshake message, a hub that accepts it says nothing, and a hub that pinned another key closes the link. The close arrived after the call had returned, and the message was lost without a word. Ports thalovant-python-sdk #134.
+  - These calls now throw what the hub said: `ThalovantConnectionError` of kind `.refused`, with `clientKeyRejected`, `keyFolder` and `otherKeyFolder` when the hub refused this client's key, and of kind `.other` when the link closed some other way before the hub had confirmed the session. The message is never written a second time.
+  - Returning now means the message was written **and** the hub holds the session. It still does not mean the hub acted on it, and a refusal later than 750 ms after the handshake is not seen. A send cut short by the caller's own `close()` returns at once, without the hub's confirmation, when no refusal had arrived; one whose task is cancelled throws `CancellationError`, and its message may still go out.
+  - **Cost.** On a link just opened with XX (first contact, or a key the hub has not pinned) the first of these calls returns about 750 ms after the handshake, unless the hub sends something first. The message itself goes out at once. A link opened with KK, one older than that, and one the hub has already sent something on add no wait.
+  - A write that lost the race against the hub's close failed with a plain "send failed" or "requires a completed Noise handshake"; it is now the refusal.
+- **`healthcheck` and `doctor` wait for the hub's side.** Right after an XX handshake they called a link healthy that the hub was about to close. `healthcheck` now waits as a send does and throws the refusal; a link that drops any other way is a snapshot that is not `ok`. `doctor` fails its `connect` check with the refusal as the detail. `ThalovantHealth.confirmed` and `HiveMindWSSTransport.confirmed` say whether the hub is known to hold the session; `connected` and `handshakeComplete` only speak for this side.
+- **`intents` and the other inventory calls say the refusal** on a link the hub refuses, where they waited out their deadline and threw a timeout.
+- Not changed: `connect`, `connectWithInfo`, `ask`, `query`, `waitForEvent`, `listen` and `HubSession.run` keep their timing.
+- Tests: `SentMeansAcceptedTests` and `LinkVerdictTests`. The parity record acknowledges reference `afabee10879a` beside the current `3d1da709c8ed`.
+
 ## 0.13.8
 
 - `ask` normally waits 12 seconds. Only a matching recovery notice before any answer grants up to 45 additional seconds once. An explicit `timeout` or cancellation still limits the call. The client never repeats the command.

@@ -9,10 +9,16 @@ public struct ThalovantConnectionInfo: Equatable, Sendable {
 
 public struct ThalovantHealth: Equatable, Sendable {
     public let connected: Bool
+    /// Whether this side has finished the handshake. After XX that is before
+    /// the hub has judged this client's key; `confirmed` is the hub's side.
     public let handshakeComplete: Bool
     public let transportAlive: Bool
+    /// Whether the link is up and the hub is known to hold the session: the
+    /// handshake was KK, the hub has sent a frame under the session's keys, or
+    /// the link was still open 750 ms after the handshake.
+    public let confirmed: Bool
     public let connection: ThalovantConnectionInfo
-    public var ok: Bool { connected && handshakeComplete && transportAlive && connection.lastError == nil }
+    public var ok: Bool { connected && handshakeComplete && transportAlive && confirmed && connection.lastError == nil }
 }
 
 public struct ThalovantDoctorCheck: Equatable, Sendable {
@@ -26,17 +32,45 @@ public struct ThalovantDoctorReport: Equatable, Sendable {
 }
 
 extension ThalovantClient {
+    /// The link as this side sees it now, without waiting. The phase `ready`
+    /// says this side finished the handshake; right after a first connection
+    /// the hub may still refuse it. `healthcheck` waits for the hub's side.
     public func connectionInfo() -> ThalovantConnectionInfo { transport.connectionInfo }
     public func connectWithInfo(timeout: TimeInterval = 6) async throws -> ThalovantConnectionInfo {
         try await connect(timeout: timeout)
         return connectionInfo()
     }
-    /// Snapshot of the authenticated transport; it does not assert health of every hub skill.
+    /// Connects if needed and returns the health of a link the hub holds; it
+    /// does not assert health of every hub skill.
+    ///
+    /// `connect()` returns when this side has finished the handshake; after XX
+    /// that is before the hub has judged it (see `emit`). So on a link just
+    /// opened with XX this waits, beyond `timeout`, for the hub to send a
+    /// frame, keep the link for 750 ms, or close it. Any other link adds no
+    /// wait.
+    ///
+    /// Throws `ThalovantConnectionError` of kind `.refused` when the hub
+    /// refused the link: that is no state to poll again. A link that dropped
+    /// any other way is a snapshot that is not `ok`, and so is one that looks up
+    /// while the hub's verdict could not be had (`confirmed` false).
     public func healthcheck(timeout: TimeInterval = 6) async throws -> ThalovantHealth {
         try await connect(timeout: timeout)
-        return ThalovantHealth(connected: transport.connected, handshakeComplete: transport.handshakeComplete,
-            transportAlive: transport.connected, connection: connectionInfo())
+        if let refusal = try await transport.lifetime?.awaitVerdict() { throw refusal }
+        // The snapshot first and the verdict after: a session that replaces the
+        // one in the snapshot can only make this say less.
+        let up = transport.connected, complete = transport.handshakeComplete
+        var connection = connectionInfo()
+        let confirmed = up && complete && transport.lifetime?.held ?? true
+        if up, complete, !confirmed, connection.lastError == nil {
+            connection = ThalovantConnectionInfo(
+                phase: "handshake", lastError: "The hub has not confirmed this session.")
+        }
+        return ThalovantHealth(connected: up, handshakeComplete: complete, transportAlive: up,
+            confirmed: confirmed, connection: connection)
     }
+    /// Checks the identity, the endpoint and the link, as `healthcheck` does. A
+    /// link the hub refused is a failed `connect` check with the refusal as its
+    /// detail.
     public func doctor(timeout: TimeInterval = 6) async throws -> ThalovantDoctorReport {
         var checks = [ThalovantDoctorCheck(name: "identity", ok: true, detail: "Client identity loaded."),
             ThalovantDoctorCheck(name: "endpoint", ok: identity.endpointFor(.wss) != nil, detail: "WSS endpoint availability.")]
@@ -44,7 +78,9 @@ extension ThalovantClient {
             let health = try await healthcheck(timeout: timeout)
             checks.append(ThalovantDoctorCheck(name: "connect", ok: health.ok, detail: "Authenticated WSS transport state."))
         } catch is CancellationError { throw CancellationError() }
-          catch { checks.append(ThalovantDoctorCheck(name: "connect", ok: false, detail: "Authenticated WSS connection failed.")) }
+          catch let refusal as ThalovantConnectionError where refusal.kind == .refused {
+            checks.append(ThalovantDoctorCheck(name: "connect", ok: false, detail: refusal.message))
+        } catch { checks.append(ThalovantDoctorCheck(name: "connect", ok: false, detail: "Authenticated WSS connection failed.")) }
         return ThalovantDoctorReport(checks: checks)
     }
 
@@ -106,6 +142,8 @@ extension ThalovantClient {
         }
     }
 
+    /// Sends a structured action without waiting for a reply. Returns on the
+    /// terms of `emit`.
     public func sendAction(_ payload: String, title: String? = nil, lang: String = "en-us",
         context: JSONObject = [:], sessionId: String? = nil, requestId: String? = nil
     ) async throws {
@@ -117,6 +155,7 @@ extension ThalovantClient {
     }
 
     /// Exact text and structured metadata are carried in both event data and context.
+    /// Returns on the terms of `emit`.
     public func sendCode(_ value: String, kind: String = "code", label: String? = nil, lang: String = "en-us",
         context: JSONObject = [:], sessionId: String? = nil, requestId: String? = nil
     ) async throws {

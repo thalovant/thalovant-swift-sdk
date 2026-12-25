@@ -59,7 +59,7 @@ extension ThalovantClient: ThalovantReplying {
     /// The reply carries a copy of the request's context -- its session, its
     /// request id, everything a skill waiting on it matches -- with `source`
     /// and `destination` swapped (`replyContext`). `context` entries are laid
-    /// over the copy before the swap.
+    /// over the copy before the swap. Returns on the terms of `emit`.
     public func reply(
         to event: ThalovantEvent,
         type: String,

@@ -76,12 +76,32 @@ actor PhysicalWriteBarrier {
         #endif
     }
 
+    /// A send over a real URLSession socket returns only on a link the peer
+    /// kept: `verdict` is what the peer does once it has read the event.
+    static func sendMeansAccepted(endpoint: String, verdict: String, store directory: URL) async throws {
+        let identity = try ThalovantIdentity(json: ["access_key": "fixture", "password": "fixture-password",
+            "default_master": .string("\(endpoint)/verdict/\(verdict)"), "site_id": "fixture"])
+        let client = try ThalovantClient(identity: identity,
+            noiseStore: ThalovantFileNoiseStore(directory: directory.appendingPathComponent(verdict), identityScope: "fixture"))
+        try await client.connect(timeout: 20)
+        let began = ProcessInfo.processInfo.systemUptime
+        var refused = false
+        do { try await client.emit("fixture.sent") } catch let error as ThalovantConnectionError where error.clientKeyRejected { refused = true }
+        let took = Int((ProcessInfo.processInfo.systemUptime - began) * 1000)
+        guard refused == (verdict != "keep") else { fatalError("\(verdict): the send \(refused ? "threw" : "returned as sent")") }
+        await client.close()
+        print("Swift WSS verdict \(verdict): the send \(refused ? "threw the refusal" : "returned") after \(took) ms")
+    }
+
     static func main() async throws {
         guard CommandLine.arguments.count == 2 else { fatalError("Supply loopback ws:// endpoint") }
         let endpoint = CommandLine.arguments[1]
         guard endpoint.hasPrefix("ws://127.0.0.1:") else { fatalError("Only loopback test endpoints are accepted") }
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
+        for verdict in ["1008", "none", "keep"] {
+            try await sendMeansAccepted(endpoint: endpoint, verdict: verdict, store: directory)
+        }
         let identity = try ThalovantIdentity(json: ["access_key":"fixture", "password":"fixture-password",
             "default_master":.string(endpoint), "site_id":"fixture"])
         let store = ThalovantFileNoiseStore(directory: directory, identityScope: "fixture")

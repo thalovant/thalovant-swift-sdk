@@ -3,6 +3,19 @@
 Known issues, technical debt and review decisions, each tied to the code that shows it.
 
 
+## 2026-12-24 - Fixed in 0.13.9: a send returned as sent on a link the hub refused; open: questions and `connect` on such a link
+
+`ThalovantClient.emit` returned as soon as `emitBus` had written its frame, and `HiveMindWSSTransport` counts a link as up once this side has written its last XX handshake message and its HELLO (`startReceiveLoop`, [`Transport.swift`](Sources/ThalovantSDK/Transport.swift)). A hub that pinned another key answers that by closing, and nobody read the close. `healthcheck` and `doctor` called the same link healthy. Evidence: [`SentMeansAcceptedTests`](Tests/ThalovantSDKTests/SentMeansAcceptedTests.swift), whose hub reads the message before it closes, against unfixed `main` at 3b39663.
+
+Fixed: each connection's `LinkLifetime` holds the hub's verdict, settled once. A send takes hold of it before the write and waits after (`sendConfirmed`). The link counts as kept only when it is still open past the 750 ms and the reader has had its turn (`watchSettleWindow`), so a program that held every thread past the window still gets the refusal.
+
+Open, by design or left for later:
+
+- `ask` on a refused link still waits out its deadline; see `SUGGESTIONS.md`.
+- `connect`, `connectWithInfo` and the phase `ready` still speak before the hub's verdict.
+- A hub that drops a connection for misbehaviour (a `broadcast` without admin standing) with 1000, 1005 or 1008 within 750 ms of an XX handshake, before it sent anything, reads as a refusal of this client's key. The code alone cannot tell the two apart.
+- `swift test` uses an in-memory socket. What URLSession does with a close is checked by the interoperability job (`tools/interop`), whose peer now also refuses with 1008 and with no status. The held-up-program case is not checked over URLSession.
+
 ## 2026-12-17 - Fixed: a question was lost to a short disconnect; open: one written to a dying link
 
 A question asked while the link was down, or whose link died before its first byte, failed at once (`ThalovantClient.ask`; `Tests/ThalovantSDKTests/QuestionOverADroppedLinkTests.swift`). Fixed by a bounded wait. Still open by design: a question written to a connection that is already dead but not yet known to be, or cut mid-answer, fails and is not resent, because nothing says whether the hub ran it.

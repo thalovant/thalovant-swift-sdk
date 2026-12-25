@@ -306,6 +306,8 @@ final class LinkFake: HiveMindBusTransport, @unchecked Sendable {
             errored = false
             let life = LinkLifetime()
             life.completeHandshake()
+            // The fake hub admits at once, unless it is about to close.
+            if closeAfterHandshake == nil { life.hold() }
             current = life
             return (life, closeAfterHandshake, closeCodeArrivesLate)
         }
@@ -455,7 +457,20 @@ final class MemoryHub: @unchecked Sendable {
     let nodeID = "fake-hub-node"
     private let lock = NSLock()
     private var state = State()
+    /// How a hub refuses a session on a real network: it reads what the client
+    /// writes after its handshake, answers nothing, and closes.
+    struct Refusal: Sendable {
+        /// The close code; 1005 is a close with no status, 0 no close frame.
+        var code: Int
+        /// How many frames after the encrypted HELLO it reads first.
+        var reads = 1
+        var delayMs = 0
+        var codeLateMs = 0
+    }
+
     private struct State {
+        var refusal: Refusal?
+        var speaksFirst = false
         var staticKey = noiseRandomKey()
         var offerKK = true
         var upgradeStatus: Int?
@@ -474,6 +489,11 @@ final class MemoryHub: @unchecked Sendable {
         var answersQuestions = false
         var questions: [String] = []
     }
+
+    /// Refuse every session this way, once it has completed the handshake.
+    var refusal: Refusal? { get { lock.locked { state.refusal } } set { lock.locked { state.refusal = newValue } } }
+    /// Send one bus message as soon as the client's HELLO has arrived.
+    var speaksFirst: Bool { get { lock.locked { state.speaksFirst } } set { lock.locked { state.speaksFirst = newValue } } }
 
     /// Answer every utterance with `You said <text>` and the end of the turn.
     var answersQuestions: Bool {
@@ -589,7 +609,8 @@ final class MemoryHub: @unchecked Sendable {
             let client = responder.remoteKey
             let known = lock.locked { () -> Bool in
                 if let pinnedClient = state.pinnedClient, pinnedClient != client { return false }
-                state.pinnedClient = client
+                // A key it refuses is not one it pins.
+                if state.refusal == nil { state.pinnedClient = client }
                 return true
             }
             guard known else { return await socket.closeFromHub(1005, lateMs: 0) }
@@ -619,6 +640,15 @@ final class MemoryHub: @unchecked Sendable {
                     for frame in frames { await socket.toClientRaw(.data(frame)) }
                 }
                 return await socket.closeFromHub(closeCode, lateMs: late)
+            }
+            if let refusal {
+                for _ in 0..<refusal.reads { _ = try await socket.takeFromClient() }
+                if refusal.delayMs > 0 { try await Task.sleep(nanoseconds: UInt64(refusal.delayMs) * 1_000_000) }
+                return await socket.closeFromHub(refusal.code, lateMs: refusal.codeLateMs)
+            }
+            if speaksFirst {
+                let ready = try JSONEncoder().encode(HiveWire.busMessage(type: "hub.ready", data: [:], context: [:]))
+                for sealed in try responder.encrypt(ready) { await socket.toClientRaw(.data(sealed)) }
             }
             while true {
                 guard case .data(let frame) = try await socket.takeFromClient(),
@@ -678,6 +708,7 @@ final class MemorySocket: HiveSocket, @unchecked Sendable {
     private var refusedStatus: Int?
     private var hold: AsyncGate?
     private var holding = false
+    private var failing = false
 
     init(hub: MemoryHub, transport: HiveMindWSSTransport) {
         self.hub = hub
@@ -690,6 +721,11 @@ final class MemorySocket: HiveSocket, @unchecked Sendable {
     func resume() { Task { await hub.serve(self) } }
     func receive() async throws -> URLSessionWebSocketTask.Message { try await clientBox.take() }
     func send(_ message: URLSessionWebSocketTask.Message) async throws {
+        let broken = lock.locked { () -> Bool in
+            defer { failing = false }
+            return failing
+        }
+        if broken { throw ThalovantConnectionError("The socket is not writable.") }
         let gate = lock.locked { () -> AsyncGate? in
             let gate = hold
             hold = nil
@@ -706,6 +742,8 @@ final class MemorySocket: HiveSocket, @unchecked Sendable {
 
     /// Holds the next frame written until `gate` opens.
     func holdNextSend(_ gate: AsyncGate) { lock.locked { hold = gate } }
+    /// Fails the next write, as one on a socket the hub is closing can.
+    func failNextSend() { lock.locked { failing = true } }
     /// Whether a frame is being held mid-write.
     var sendHeld: Bool { lock.locked { holding } }
     func cancel(with closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
@@ -743,7 +781,7 @@ final class MemorySocket: HiveSocket, @unchecked Sendable {
 
     /// The hub closes the socket with `code` (0: no close frame at all),
     /// reporting the code `lateMs` after the close when that is not zero.
-    fileprivate func closeFromHub(_ closeCode: Int, lateMs: Int) async {
+    func closeFromHub(_ closeCode: Int, lateMs: Int) async {
         if lateMs == 0 { lock.locked { code = closeCode == 0 ? nil : closeCode } }
         await hubBox.close(ThalovantConnectionError("The hub closed the socket."))
         await clientBox.close(ThalovantConnectionError("The hub closed the socket."))
