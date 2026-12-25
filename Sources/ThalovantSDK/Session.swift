@@ -600,7 +600,7 @@ public final class HubSession: @unchecked Sendable {
         return connected
       } catch {
         guard !isClosed, linkProof.holds, questionWorthWaitingFor(error) else { throw error }
-        guard let pause = question.nextPause(doubting: linkProof) else { throw error }
+        guard let pause = question.nextPause(doubting: linkProof) else { throw question.failure(after: error) }
         try await closedGate.wait(timeout: pause, timeoutError: nil)
         if isClosed { throw error }
       }

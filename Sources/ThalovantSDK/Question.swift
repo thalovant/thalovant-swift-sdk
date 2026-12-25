@@ -59,6 +59,10 @@ final class QuestionBudget: @unchecked Sendable {
         return questionNotSentInTime()
     }
 
+    /// What a question that stopped waiting for the link fails with: `error`,
+    /// or that it is too late, once it is.
+    func failure(after error: Error) -> Error { questionClock() < sendBy ? error : tooLate() }
+
     /// The pause before the next look for the link, opening the window on the
     /// first; nil once it is spent, which puts the link in doubt when the
     /// window was a whole one.
@@ -75,9 +79,10 @@ final class QuestionBudget: @unchecked Sendable {
     }
 
     /// A new place in line for the connection's writer, for one attempt at sending.
-    /// Throws when the caller has stopped waiting.
-    func standInLine() throws -> SendPlace {
-        let place = SendPlace(self)
+    /// `gated` when the transport asks the place before it writes. Throws when
+    /// the caller has stopped waiting.
+    func standInLine(gated: Bool = false) throws -> SendPlace {
+        let place = SendPlace(self, waiting: gated)
         try lock.locked {
             if left { throw CancellationError() }
             self.place = place
@@ -94,6 +99,8 @@ final class QuestionBudget: @unchecked Sendable {
         let place = lock.locked { () -> SendPlace? in
             left = true
             if self.place == nil { held = true }
+            // The place holds this question: kept, neither would be freed.
+            defer { self.place = nil }
             return self.place
         }
         place?.withdraw()
@@ -113,9 +120,12 @@ final class SendPlace: @unchecked Sendable {
 
     private let question: QuestionBudget
     private let lock = NSLock()
-    private var waiting = false, begun = false, withdrawn = false
+    private var waiting: Bool, begun = false, withdrawn = false
 
-    init(_ question: QuestionBudget) { self.question = question }
+    init(_ question: QuestionBudget, waiting: Bool = false) {
+        self.question = question
+        self.waiting = waiting
+    }
 
     var left: TimeInterval { max(0, question.sendBy - questionClock()) }
 

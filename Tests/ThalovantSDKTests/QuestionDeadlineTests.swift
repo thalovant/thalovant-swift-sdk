@@ -240,6 +240,52 @@ final class QuestionDeadlineTests: XCTestCase {
         XCTAssertThrowsError(try question.standInLine()) { XCTAssertTrue($0 is CancellationError) }
     }
 
+    /// Given up after it took its place and before the writer saw it. Only a
+    /// transport that asks the place is known not to have written it.
+    func testAQuestionGivenUpBeforeTheWriterSeesItIsNotWritten() throws {
+        let gated = QuestionBudget(deadline: questionClock() + 20)
+        let place = try gated.standInLine(gated: true)
+        gated.leaveLine()
+        XCTAssertTrue(gated.heldBack)
+        XCTAssertThrowsError(try place.admit())
+
+        let own = QuestionBudget(deadline: questionClock() + 20)
+        _ = try own.standInLine()
+        own.leaveLine()
+        XCTAssertFalse(own.heldBack)
+    }
+
+    func testAFinishedQuestionIsFreed() throws {
+        weak var kept: QuestionBudget?
+        do {
+            let question = QuestionBudget(deadline: questionClock() + 20)
+            kept = question
+            try question.standInLine().admit()
+            question.leaveLine()
+        }
+        XCTAssertNil(kept)
+    }
+
+    /// The window ends while a redial hangs, long before the question's timeout.
+    func testARedialThatHangsUntilTheWindowEndsIsAConnectionError() async throws {
+        let fake = answering()
+        let client = try fakeClient(fake)
+        _ = try await client.ask("one", timeout: 25)
+        fake.stalledConnect = true
+        fake.emitAction = { _ in XCTFail("written") }
+        // Its window is open already, as a session hands it over.
+        let question = QuestionBudget(deadline: questionClock() + 20)
+        _ = question.nextPause(doubting: LinkProof())
+        let (error, took) = await failure {
+            try await client.askWithin(
+                "two", timeout: 20, lang: "en-us", context: [:], sessionId: nil, requestId: nil,
+                replySettle: nil, emptyReplyWait: nil, implicit: false, question: question)
+        }
+        XCTAssertTrue(error is ThalovantConnectionError, "\(String(describing: error))")
+        XCTAssertLessThan(took, 8)
+        await client.close()
+    }
+
     func testAnOlderWaitDoesNotTakeBackNewerProof() async throws {
         let proof = LinkProof()
         proof.cameUp()

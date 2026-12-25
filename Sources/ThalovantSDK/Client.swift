@@ -276,7 +276,7 @@ public final class ThalovantClient: @unchecked Sendable {
         func closed() -> Bool { linkLock.locked { closes != closesBefore } }
         func pause(after error: Error) async throws {
             guard !closed(), linkProof.holds, questionWorthWaitingFor(error) else { throw error }
-            guard let length = question.nextPause(doubting: linkProof) else { throw error }
+            guard let length = question.nextPause(doubting: linkProof) else { throw question.failure(after: error) }
             // Slept in slices, so that close() ends the wait promptly.
             let until = questionClock() + length
             while questionClock() < until {
@@ -309,7 +309,9 @@ public final class ThalovantClient: @unchecked Sendable {
                 throw question.tooLate()
             }
             do {
-                return try await SendPlace.$current.withValue(try question.standInLine()) { try await send() }
+                // This SDK's own transport asks the place before every write.
+                let place = try question.standInLine(gated: transport is HiveMindWSSTransport)
+                return try await SendPlace.$current.withValue(place) { try await send() }
             } catch let error as ThalovantConnectionError where error.notSent {
                 question.stepOut()
                 try await pause(after: error)
