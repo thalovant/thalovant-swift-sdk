@@ -3,6 +3,15 @@
 Known issues, technical debt and review decisions, each tied to the code that shows it.
 
 
+## 2026-12-25 - Fixed in 0.13.10: a dial that outlasted the question's timeout, a password with a backslash; open: closures that ignore cancellation
+
+`HubSession.ensureForQuestion` (`Session.swift`) bounded every attempt but the first. `urlAuthority` (`Protocols.swift`) ended every authority at a backslash, so `mqtt://user:p\w@host` was returned as it was. `QuestionBudget` (`Question.swift`) now carries one deadline and one window through the session and the client, and `SendPlace` asks the time again before a message is sealed (`NoiseSocketWriter.send`). Tests: `QuestionTimeoutTests`, `QuestionDeadlineTests`, `Parity0142Tests`.
+
+Open:
+
+- A `connect` closure passed to `HubSession` must react to task cancellation; one that does not can still hold a question past its timeout.
+- A question with a timeout under about 260 ms gets no second attempt after a dropped link (`QuestionWait.nextPause`). Kept: it is the same in every SDK, and a pause that short has no room for a redial.
+
 ## 2026-12-24 - Fixed in 0.13.9: a send returned as sent on a link the hub refused; open: questions and `connect` on such a link
 
 `ThalovantClient.emit` returned as soon as `emitBus` had written its frame, and `HiveMindWSSTransport` counts a link as up once this side has written its last XX handshake message and its HELLO (`startReceiveLoop`, [`Transport.swift`](Sources/ThalovantSDK/Transport.swift)). A hub that pinned another key answers that by closing, and nobody read the close. `healthcheck` and `doctor` called the same link healthy. Evidence: [`SentMeansAcceptedTests`](Tests/ThalovantSDKTests/SentMeansAcceptedTests.swift), whose hub reads the message before it closes, against unfixed `main` at 3b39663.

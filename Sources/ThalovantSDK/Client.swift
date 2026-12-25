@@ -42,7 +42,7 @@ public final class ThalovantClient: @unchecked Sendable {
     private let linkLock = NSLock()
     /// Whether this client has had a link since a question last waited for one
     /// in vain: only then does a question wait for the link.
-    private var linkProven = false
+    private let linkProof = LinkProof()
     /// Counts the times this client's link was closed from here, so a waiting
     /// question sees the one that ends it.
     private var closes = 0
@@ -244,7 +244,7 @@ public final class ThalovantClient: @unchecked Sendable {
 
     public func connect(timeout: TimeInterval = 6) async throws {
         try await transport.connect(timeout: timeout)
-        linkLock.locked { linkProven = true }
+        linkProof.cameUp()
     }
 
     public func close() async {
@@ -270,19 +270,13 @@ public final class ThalovantClient: @unchecked Sendable {
     /// Connects and sends one question, once. A link that was up and is down,
     /// or goes before the first byte, is waited for; see `QuestionWait`.
     private func deliverQuestion(
-        deadline: TimeInterval, closesBefore: Int,
+        _ question: QuestionBudget, closesBefore: Int,
         send: @Sendable () async throws -> Void
     ) async throws {
-        var wait: QuestionWait?
         func closed() -> Bool { linkLock.locked { closes != closesBefore } }
         func pause(after error: Error) async throws {
-            guard !closed(), linkLock.locked({ linkProven }), questionWorthWaitingFor(error) else { throw error }
-            var open = wait ?? QuestionWait(deadline: deadline)
-            guard let length = open.nextPause() else {
-                if open.whole { linkLock.locked { linkProven = false } }
-                throw error
-            }
-            wait = open
+            guard !closed(), linkProof.holds, questionWorthWaitingFor(error) else { throw error }
+            guard let length = question.nextPause(doubting: linkProof) else { throw question.failure(after: error) }
             // Slept in slices, so that close() ends the wait promptly.
             let until = questionClock() + length
             while questionClock() < until {
@@ -293,13 +287,10 @@ public final class ThalovantClient: @unchecked Sendable {
         }
         while true {
             try Task.checkCancellation()
-            let budget = min(deadline, wait?.sendBy ?? deadline) - questionClock()
+            let budget = question.sendBy - questionClock()
             guard budget > 0 else {
-                if let wait {
-                    if wait.whole { linkLock.locked { linkProven = false } }
-                    throw questionNotBackInTime()
-                }
-                throw ThalovantTimeoutError("Request budget expired before connecting.")
+                if question.window != nil { _ = question.nextPause(doubting: linkProof) }
+                throw question.tooLate()
             }
             do {
                 try await connect(timeout: budget)
@@ -313,10 +304,16 @@ public final class ThalovantClient: @unchecked Sendable {
                 await transport.disconnect()
                 throw ThalovantConnectionError("The client was closed; the question was not sent.")
             }
-            if let wait, wait.remaining() <= 0 { throw questionNotBackInTime() }
+            if questionClock() >= question.sendBy {
+                question.holdBack()
+                throw question.tooLate()
+            }
             do {
-                return try await send()
+                // This SDK's own transport asks the place before every write.
+                let place = try question.standInLine(gated: transport is HiveMindWSSTransport)
+                return try await SendPlace.$current.withValue(place) { try await send() }
             } catch let error as ThalovantConnectionError where error.notSent {
+                question.stepOut()
                 try await pause(after: error)
             }
         }
@@ -543,7 +540,8 @@ public final class ThalovantClient: @unchecked Sendable {
     func askWithin(_ text: String, timeout: TimeInterval, lang: String, context: JSONObject,
         sessionId: String?, requestId: String?, replySettle: TimeInterval?,
         emptyReplyWait: TimeInterval?, implicit: Bool,
-        sessionClosed: @escaping @Sendable () -> Bool = { false }) async throws -> ThalovantReply {
+        sessionClosed: @escaping @Sendable () -> Bool = { false },
+        question: QuestionBudget? = nil) async throws -> ThalovantReply {
         let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prompt.isEmpty else {
             throw ThalovantRuntimeError("ask() requires a non-empty text prompt.")
@@ -597,9 +595,10 @@ public final class ThalovantClient: @unchecked Sendable {
         // Keep I/O ownership in its task while the caller waits on correlated progress.
         // Cancellation stops the caller wait; an admitted physical write keeps its own lifetime.
         let closesBefore = linkLock.locked { closes }
+        let question = question ?? QuestionBudget(deadline: started + timeout)
         let operation = Task {
             do {
-                try await self.deliverQuestion(deadline: started + timeout, closesBefore: closesBefore) {
+                try await self.deliverQuestion(question, closesBefore: closesBefore) {
                     if implicit { state.admit(until: started + timeout) }
                     try await self.transport.emitBus(type: ThalovantEvents.recognizerLoopUtterance,
                         data: utterancePayload(text: prompt, lang: lang), context: correlatedContext, onLink: { _ in })
@@ -618,7 +617,7 @@ public final class ThalovantClient: @unchecked Sendable {
                 try await Task.sleep(nanoseconds: 200_000_000)
             }
         }
-        defer { operation.cancel(); monitor.cancel() }
+        defer { question.leaveLine(); operation.cancel(); monitor.cancel() }
         do {
             let initial = state.grace == 0
             do {

@@ -934,16 +934,14 @@ final class ControlPlaneRedirectPolicy: NSObject, URLSessionTaskDelegate, @unche
 // echoed spec `apiKey` and `password`). Default reflection (`"\(result)"`,
 // `String(describing:)`, `String(reflecting:)`, `dump()`, `Mirror`) would print
 // them field by field, so every printing path shows the redacted `asJSON()`
-// view; the stored values and `asJSON(includeSecrets: true)` are unchanged.
+// view, and leaves `client` out as the Python SDK does; the stored values and `asJSON(includeSecrets: true)` are unchanged.
 // The control plane's bearer token is hidden from `dump()` the same way.
 
 extension BootstrapIdentityResult: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
     public var description: String {
         let view = asJSON()
         var parts = ["identity: \(identity)"]
-        for key in ["hub", "client"] {
-            if let value = view[key] { parts.append("\(key): \(value)") }
-        }
+        if let hub = view["hub"] { parts.append("hub: \(hub)") }
         if let endpoint {
             parts.append("endpoint: \(endpoint.hubProtocol.rawValue) \(strippingURLUserinfo(endpoint.endpoint))")
         }
@@ -960,7 +958,6 @@ extension BootstrapIdentityResult: CustomStringConvertible, CustomDebugStringCon
             children: [
                 "identity": identity,
                 "hub": view["hub"] as Any,
-                "client": view["client"] as Any,
                 "endpoint": endpoint.map { strippingURLUserinfo($0.endpoint) } as Any,
                 "replayed": replayed,
             ],

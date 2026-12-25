@@ -20,6 +20,8 @@ final class RuntimeFake: HiveMindBusTransport, @unchecked Sendable {
     func markEmitRetired() { lock.locked { retiredEmit = true } }
     var pausedConnect = false, pausedEmit = false
     var connectError: Error?
+    /// When set, a connect takes all the time it is given, then times out.
+    var stalledConnect = false
     var queryAction: (() async throws -> Void)?
     var pausedSend = false
     private var cancelledSend = false
@@ -33,10 +35,18 @@ final class RuntimeFake: HiveMindBusTransport, @unchecked Sendable {
     var sent: [HiveMessage] { lock.locked { sentFrames } }
     func connect(timeout: TimeInterval) async throws {
         if pausedConnect { try await AsyncGate().wait(timeout: nil, timeoutError: nil) }
+        if stalledConnect {
+            try await AsyncGate().wait(timeout: timeout, timeoutError: ThalovantTimeoutError("The handshake timed out."))
+        }
         if let failure = connectError { throw failure }
         lock.locked { online = true }
     }
-    func disconnect() async { lock.locked { online = false } }
+    /// When set, a close goes on until it opens.
+    var closing: AsyncGate?
+    func disconnect() async {
+        lock.locked { online = false }
+        try? await closing?.wait(timeout: nil, timeoutError: nil)
+    }
     func addBusHandler(_ handler: @escaping (JSONObject) -> Void) -> UUID {
         let id = UUID(); lock.locked { buses[id] = handler }; return id
     }

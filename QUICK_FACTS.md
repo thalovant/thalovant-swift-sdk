@@ -3,7 +3,7 @@
 | Fact | Value |
 | :--- | :--- |
 | Package | ThalovantSDK (Swift Package Manager) |
-| Version | 0.13.9 (VERSION) |
+| Version | 0.13.10 (VERSION) |
 | Public surface | ThalovantClient, ThalovantControlPlane (Sources/ThalovantSDK) |
 | Parity | consumer of the Python reference; newest acknowledged digests `3d1da709c8ed` (Python main) and `afabee10879a` (thalovant-python-sdk #134) in `contracts/sdk-parity.json` |
 | Chat apps (`/v1/bridges`) | not covered (`chat-apps` not applicable); see the Python, Node, Go or Rust SDK or the MCP server |
@@ -14,7 +14,7 @@
 | SDK client id | `thalovant-sdk` (`BrowserLogin.sdkClientId`); device name `thalovant-swift-sdk on <hostname>` |
 | Shared vectors | `Tests/ThalovantSDKTests/Fixtures/*.json`, `browser-login-vectors.json` included (119 cases); results in `contracts/conformance-results.json` |
 
-**Managed hub recovery.** `ask` normally waits 12 seconds. Only a matching recovery notice before any answer grants up to 45 additional seconds once. An explicit `timeout` or cancellation still limits the call. The client never repeats the command.
+**Managed hub recovery.** `ask` normally waits 12 seconds. Only a matching recovery notice before any answer grants up to 45 additional seconds once. An explicit `timeout` or cancellation still limits the call. On a `HubSession` that includes waiting for the call before it and connecting: a question whose `timeout` passes first is not sent. The client never repeats the command.
 
 ## A send that waits for no answer (0.13.9)
 
