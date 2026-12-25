@@ -246,7 +246,8 @@ final class SentMeansAcceptedTests: XCTestCase {
         let began = now()
         let sending = Task { try await client.emit("my.app.event") }
         try await eventually { hub.received == ["my.app.event"] }
-        try await Task.sleep(nanoseconds: 50_000_000)
+        // The settle window's own wait, and the send's.
+        try await eventually { client.transport.lifetime?.judged.waiterCount == 2 }
         await client.close()
         try await sending.value
         XCTAssertLessThan(now() - began, 0.7)
@@ -274,7 +275,8 @@ final class SentMeansAcceptedTests: XCTestCase {
         let began = now()
         let sending = Task { try await client.emit("my.app.event") }
         try await eventually { hub.received == ["my.app.event"] }
-        try await Task.sleep(nanoseconds: 50_000_000)
+        // The settle window's own wait, and the send's.
+        try await eventually { client.transport.lifetime?.judged.waiterCount == 2 }
         sending.cancel()
         let error = await failure { try await sending.value }
         XCTAssertTrue(error is CancellationError, String(describing: error))
@@ -285,11 +287,21 @@ final class SentMeansAcceptedTests: XCTestCase {
 
     // MARK: A program that is held up
 
-    /// Holds every thread Swift tasks run on until `until`.
-    private func holdTheTaskThreads(until: TimeInterval) async {
+    /// Holds every thread Swift tasks run on until `until`, and calls `held` on
+    /// a thread of its own once they all are.
+    private func holdTheTaskThreads(until: TimeInterval, held: @escaping @Sendable () -> Void) async {
+        let threads = ProcessInfo.processInfo.activeProcessorCount
+        let holding = DispatchSemaphore(value: 0)
+        Thread.detachNewThread {
+            for _ in 0..<threads where holding.wait(timeout: .now() + 0.2) == .timedOut { break }
+            held()
+        }
         await withTaskGroup(of: Void.self) { group in
-            for _ in 0..<(ProcessInfo.processInfo.activeProcessorCount * 2) {
-                group.addTask { while ProcessInfo.processInfo.systemUptime < until { usleep(2_000) } }
+            for _ in 0..<(threads * 2) {
+                group.addTask {
+                    holding.signal()
+                    while ProcessInfo.processInfo.systemUptime < until { usleep(2_000) }
+                }
             }
         }
     }
@@ -303,12 +315,8 @@ final class SentMeansAcceptedTests: XCTestCase {
             let sending = Task { try await client.emit("my.app.event") }
             try await eventually { hub.received == ["my.app.event"] }
             let socket = try XCTUnwrap(hub.lastSocket)
-            // The hub closes inside the window, while no task can run.
-            DispatchQueue.global().asyncAfter(deadline: .now() + max(0, since + 0.6 - now())) {
-                Task { await socket.closeFromHub(code, lateMs: 0) }
-            }
-            try await Task.sleep(nanoseconds: UInt64(max(0, since + 0.5 - now()) * 1_000_000_000))
-            await holdTheTaskThreads(until: since + 1.1)
+            // The hub closes inside the window, while no task can run to read it.
+            await holdTheTaskThreads(until: since + 1.1) { socket.closeNow(code) }
             assertKeyRejected(await failure { try await sending.value }, "held up past the window, close \(code)")
             await client.close()
         }

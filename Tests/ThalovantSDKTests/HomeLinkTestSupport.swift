@@ -423,28 +423,44 @@ final class MemoryNoiseStore: ThalovantNoiseStore, @unchecked Sendable {
     }
 }
 
-/// Messages one end of a socket has not read yet.
-actor Mailbox {
+/// Messages one end of a socket has not read yet. Under a lock, so that a thread
+/// of the test's own can put or close while no task can run.
+final class Mailbox: @unchecked Sendable {
+    private typealias Taker = CheckedContinuation<URLSessionWebSocketTask.Message, Error>
+    private let lock = NSLock()
     private var items: [URLSessionWebSocketTask.Message] = []
-    private var waiters: [CheckedContinuation<URLSessionWebSocketTask.Message, Error>] = []
+    private var waiters: [Taker] = []
     private var failure: Error?
 
     func put(_ message: URLSessionWebSocketTask.Message) {
-        guard failure == nil else { return }
-        if waiters.isEmpty { items.append(message) } else { waiters.removeFirst().resume(returning: message) }
+        let waiter = lock.locked { () -> Taker? in
+            guard failure == nil else { return nil }
+            if waiters.isEmpty { items.append(message); return nil }
+            return waiters.removeFirst()
+        }
+        waiter?.resume(returning: message)
     }
 
     func take() async throws -> URLSessionWebSocketTask.Message {
-        if !items.isEmpty { return items.removeFirst() }
-        if let failure { throw failure }
-        return try await withCheckedThrowingContinuation { waiters.append($0) }
+        try await withCheckedThrowingContinuation { (waiter: Taker) in
+            let ready = lock.locked { () -> Result<URLSessionWebSocketTask.Message, Error>? in
+                if !items.isEmpty { return .success(items.removeFirst()) }
+                if let failure { return .failure(failure) }
+                waiters.append(waiter)
+                return nil
+            }
+            if let ready { waiter.resume(with: ready) }
+        }
     }
 
     func close(_ error: Error) {
-        guard failure == nil else { return }
-        failure = error
-        for waiter in waiters { waiter.resume(throwing: error) }
-        waiters = []
+        let ended = lock.locked { () -> [Taker] in
+            guard failure == nil else { return [] }
+            failure = error
+            defer { waiters = [] }
+            return waiters
+        }
+        for waiter in ended { waiter.resume(throwing: error) }
     }
 }
 
@@ -737,7 +753,7 @@ final class MemorySocket: HiveSocket, @unchecked Sendable {
             try await gate.wait(timeout: nil, timeoutError: nil)
             lock.locked { holding = false }
         }
-        await hubBox.put(message)
+        hubBox.put(message)
     }
 
     /// Holds the next frame written until `gate` opens.
@@ -748,8 +764,8 @@ final class MemorySocket: HiveSocket, @unchecked Sendable {
     var sendHeld: Bool { lock.locked { holding } }
     func cancel(with closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
         Task {
-            await hubBox.close(ThalovantConnectionError("The client closed the socket."))
-            await clientBox.close(ThalovantConnectionError("The socket is closed."))
+            hubBox.close(ThalovantConnectionError("The client closed the socket."))
+            clientBox.close(ThalovantConnectionError("The socket is closed."))
         }
     }
 
@@ -759,16 +775,16 @@ final class MemorySocket: HiveSocket, @unchecked Sendable {
 
     fileprivate func refuseUpgrade(_ status: Int) {
         lock.locked { refusedStatus = status }
-        Task { await clientBox.close(ThalovantConnectionError("The server refused the WebSocket upgrade.")) }
+        Task { clientBox.close(ThalovantConnectionError("The server refused the WebSocket upgrade.")) }
     }
 
     fileprivate func toClient(_ message: HiveMessage) async {
         guard let text = try? HiveWire.encode(message, cryptoKey: nil, encrypt: false) else { return }
-        await clientBox.put(.string(text))
+        clientBox.put(.string(text))
     }
 
     fileprivate func toClientRaw(_ message: URLSessionWebSocketTask.Message) async {
-        await clientBox.put(message)
+        clientBox.put(message)
     }
 
     fileprivate func takeFromClient() async throws -> URLSessionWebSocketTask.Message { try await hubBox.take() }
@@ -779,12 +795,18 @@ final class MemorySocket: HiveSocket, @unchecked Sendable {
         return try HiveWire.decode(text: text, cryptoKey: nil).payload
     }
 
+    /// The hub's close reaches the socket now, on whatever thread calls this;
+    /// 0 is a socket that ends without a close frame.
+    func closeNow(_ closeCode: Int) {
+        lock.locked { code = closeCode == 0 ? nil : closeCode }
+        hubBox.close(ThalovantConnectionError("The hub closed the socket."))
+        clientBox.close(ThalovantConnectionError("The hub closed the socket."))
+    }
+
     /// The hub closes the socket with `code` (0: no close frame at all),
     /// reporting the code `lateMs` after the close when that is not zero.
     func closeFromHub(_ closeCode: Int, lateMs: Int) async {
-        if lateMs == 0 { lock.locked { code = closeCode == 0 ? nil : closeCode } }
-        await hubBox.close(ThalovantConnectionError("The hub closed the socket."))
-        await clientBox.close(ThalovantConnectionError("The hub closed the socket."))
+        closeNow(lateMs == 0 ? closeCode : 0)
         guard lateMs > 0, closeCode != 0 else { return }
         try? await Task.sleep(nanoseconds: UInt64(lateMs) * 1_000_000)
         lock.locked { code = closeCode }

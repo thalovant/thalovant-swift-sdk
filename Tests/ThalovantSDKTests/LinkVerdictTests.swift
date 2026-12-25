@@ -52,7 +52,7 @@ final class LinkVerdictTests: XCTestCase {
     func testARefusalReadBeforeTheSendLooksStandsThoughTheCallerClosed() async {
         let link = opened()
         let error = await failure {
-            try await sendConfirmed(on: link, hungUp: { true }) { _ in
+            try await sendConfirmed(on: link, hungUp: { _ in true }) { _ in
                 link.end(closeCode: 1008)
                 link.endHere(closeCode: nil)
             }
@@ -63,7 +63,7 @@ final class LinkVerdictTests: XCTestCase {
     func testTheCallerClosingDuringTheWriteEndsTheSendQuietly() async {
         let link = opened()
         let error = await failure {
-            try await sendConfirmed(on: link, hungUp: { true }) { _ in link.endHere(closeCode: nil) }
+            try await sendConfirmed(on: link, hungUp: { _ in true }) { _ in link.endHere(closeCode: nil) }
         }
         XCTAssertNil(error)
     }
@@ -71,7 +71,7 @@ final class LinkVerdictTests: XCTestCase {
     func testARefusalAlreadyOnTheSocketStandsWhenThisSideDisconnects() async {
         let link = opened()
         let error = await failure {
-            try await sendConfirmed(on: link, hungUp: { true }) { _ in link.endHere(closeCode: 1005) }
+            try await sendConfirmed(on: link, hungUp: { _ in true }) { _ in link.endHere(closeCode: 1005) }
         }
         XCTAssertEqual((error as? ThalovantConnectionError)?.clientKeyRejected, true, String(describing: error))
     }
@@ -80,27 +80,27 @@ final class LinkVerdictTests: XCTestCase {
         let first = opened(), second = opened()
         first.end(closeCode: 1008)
         second.hold()
-        let kept = await failure { try await sendConfirmed(on: first, hungUp: { false }) { $0(second) } }
+        let kept = await failure { try await sendConfirmed(on: first, hungUp: { _ in false }) { $0(second) } }
         XCTAssertNil(kept, "the frame went out on the second session, which the hub holds")
-        let refused = await failure { try await sendConfirmed(on: second, hungUp: { false }) { $0(first) } }
+        let refused = await failure { try await sendConfirmed(on: second, hungUp: { _ in false }) { $0(first) } }
         XCTAssertEqual((refused as? ThalovantConnectionError)?.clientKeyRejected, true)
     }
 
     func testAFailedWriteWaitsForTheCloseThatBrokeTheLink() async {
         let link = opened()
         Task {
-            try? await Task.sleep(nanoseconds: 50_000_000)
+            try? await eventually { link.judged.waiterCount == 1 }
             link.end(closeCode: 1008)
         }
         let error = await failure {
-            try await sendConfirmed(on: link, hungUp: { false }) { _ in throw ThalovantConnectionError("write failed") }
+            try await sendConfirmed(on: link, hungUp: { _ in false }) { _ in throw ThalovantConnectionError("write failed") }
         }
         XCTAssertEqual((error as? ThalovantConnectionError)?.clientKeyRejected, true, String(describing: error))
 
         let dropped = opened()
         dropped.end(closeCode: 1011)
         let own = await failure {
-            try await sendConfirmed(on: dropped, hungUp: { false }) { _ in throw ThalovantConnectionError("write failed") }
+            try await sendConfirmed(on: dropped, hungUp: { _ in false }) { _ in throw ThalovantConnectionError("write failed") }
         }
         XCTAssertEqual((own as? ThalovantConnectionError)?.message, "write failed", "no refusal: the write's own error")
     }
@@ -125,7 +125,7 @@ final class LinkVerdictTests: XCTestCase {
     func testARefusalReadWinsOverTheTasksCancellation() async {
         let link = opened()
         let sending = Task {
-            try await sendConfirmed(on: link, hungUp: { false }) { _ in
+            try await sendConfirmed(on: link, hungUp: { _ in false }) { _ in
                 link.end(closeCode: 1008)
                 withUnsafeCurrentTask { $0?.cancel() }
             }
@@ -134,8 +134,34 @@ final class LinkVerdictTests: XCTestCase {
         XCTAssertEqual((error as? ThalovantConnectionError)?.clientKeyRejected, true, String(describing: error))
     }
 
+    func testCancellingWhileALateCodeIsAwaitedIsCancelled() async {
+        let link = opened()
+        link.end(closeCode: nil)
+        let sending = Task { try await sendConfirmed(on: link, hungUp: { _ in false }) { _ in } }
+        try? await eventually { link.coded.waiterCount == 1 }
+        sending.cancel()
+        let error = await failure { try await sending.value }
+        XCTAssertTrue(error is CancellationError, String(describing: error))
+    }
+
+    func testClosingAnotherConnectionIsNotHangingUpOnThisOne() async throws {
+        let hub = MemoryHub()
+        let transport = try hub.transport(store: MemoryNoiseStore())
+        let client = ThalovantClient(identity: transport.identity, transport: transport)
+        try await client.connect()
+        let first = try XCTUnwrap(transport.lifetime)
+        try XCTUnwrap(hub.lastSocket).closeNow(1011)
+        try await first.ended.wait(timeout: 5, timeoutError: ThalovantTimeoutError("never ended"))
+        try await client.connect()
+        let second = try XCTUnwrap(transport.lifetime)
+        XCTAssertFalse(first === second)
+        await client.close()
+        XCTAssertTrue(second.callerHungUp)
+        XCTAssertFalse(first.callerHungUp, "the caller never closed the connection the hub dropped")
+    }
+
     func testATransportThatCannotTellIsNotWaitedOn() async {
-        let error = await failure { try await sendConfirmed(on: nil, hungUp: { false }) { _ in } }
+        let error = await failure { try await sendConfirmed(on: nil, hungUp: { _ in false }) { _ in } }
         XCTAssertNil(error)
     }
 

@@ -46,9 +46,6 @@ public final class ThalovantClient: @unchecked Sendable {
     /// Counts the times this client's link was closed from here, so a waiting
     /// question sees the one that ends it.
     private var closes = 0
-    /// Counts `close()` calls only: a caller hanging up ends a waiting send
-    /// without an error, a session letting go of its client does not.
-    private var hangups = 0
 
     /// The conversation each session id is in the middle of.
     ///
@@ -251,7 +248,9 @@ public final class ThalovantClient: @unchecked Sendable {
     }
 
     public func close() async {
-        linkLock.locked { closes += 1; hangups += 1 }
+        linkLock.locked { closes += 1 }
+        // A caller hanging up ends a waiting send without an error.
+        transport.lifetime?.callerHangsUp()
         await transport.disconnect()
     }
 
@@ -265,9 +264,7 @@ public final class ThalovantClient: @unchecked Sendable {
     /// Writes one fire-and-forget frame on the link `connect()` just returned,
     /// then waits until the hub is known to hold its session; see `emit`.
     private func publish(_ write: (_ onLink: (LinkLifetime) -> Void) async throws -> Void) async throws {
-        let before = linkLock.locked { hangups }
-        try await sendConfirmed(
-            on: transport.lifetime, hungUp: { linkLock.locked { hangups != before } }, write: write)
+        try await sendConfirmed(on: transport.lifetime, hungUp: { $0.callerHungUp }, write: write)
     }
 
     /// Connects and sends one question, once. A link that was up and is down,

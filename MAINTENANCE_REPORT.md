@@ -8,9 +8,10 @@ Now: `LinkLifetime` holds the hub's verdict on its connection, and a send writes
 
 Verification, Linux (Fedora, Swift 6.3.2), loopback and in-memory hubs only:
 
-- `SentMeansAcceptedTests` (22) and `LinkVerdictTests` (12): 34 pass, five runs in a row. The first file against unfixed `main` (3b39663): 18 of 22 fail, 48 times because the call returned as sent on a refused link, every public send among them.
+- `SentMeansAcceptedTests` (22) and `LinkVerdictTests` (14): 36 pass. The first file against unfixed `main` (3b39663), without the lines that name the new verdict type: 17 of 22 fail, 48 times because the call returned as sent on a refused link, every public send among them.
 - `tools/interop/run.sh`, over a real URLSession socket: the peer reads the event and closes with 1008, with no status, or not at all. Fixed: refusal, refusal, return after 765 ms. Unfixed `main`: "1008: the send returned as sent".
 - A window that believes its timer alone fails `testAProgramHeldPastTheWindowStillReadsTheHubsClose`.
+- Review round on the PR: a task cancelled while a late close code is awaited throws `CancellationError`; the hub's close code is recorded in the same step that lets go of the socket, so a `disconnect` in between cannot lose it (by reading; no test shows that race); the caller hanging up and the health snapshot are tied to one connection.
 - The existing runtime, session, link, Noise, home-link, vector and security suites pass. Not finished here: `SessionInventoryTests.testCacheKeysHashFullNormalizedHostsAndOversizedRecordsAreMisses` and `PythonParityTests.testEmbeddedAudioIsStrictBoundedAndCollected` (the two did not finish in 170 s on unfixed `main` either), and `ListingTests`. Left to CI, with Swift 5.10 and macOS. No production hub, no device.
 
 Transparency Report: AI model Claude Opus 5.6 (Claude Code). Actions: read the reference change, wrote the implementation, the tests and these notes, ran the checks above. Oversight: delegated task; CI and automated review on the PR; no line-by-line human review before the PR was opened.

@@ -55,12 +55,14 @@ extension ThalovantClient {
     /// while the hub's verdict could not be had (`confirmed` false).
     public func healthcheck(timeout: TimeInterval = 6) async throws -> ThalovantHealth {
         try await connect(timeout: timeout)
-        if let refusal = try await transport.lifetime?.awaitVerdict() { throw refusal }
-        // The snapshot first and the verdict after: a session that replaces the
-        // one in the snapshot can only make this say less.
+        let link = transport.lifetime
+        if let refusal = try await link?.awaitVerdict() { throw refusal }
+        // The snapshot first and the verdict after, all of one connection: one
+        // that ended or was replaced meanwhile can only make this say less.
         let up = transport.connected, complete = transport.handshakeComplete
         var connection = connectionInfo()
-        let confirmed = up && complete && transport.lifetime?.held ?? true
+        let confirmed = up && complete && transport.lifetime === link
+            && link.map { $0.held && !$0.ended.isOpen } ?? true
         if up, complete, !confirmed, connection.lastError == nil {
             connection = ThalovantConnectionInfo(
                 phase: "handshake", lastError: "The hub has not confirmed this session.")

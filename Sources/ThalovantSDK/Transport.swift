@@ -140,7 +140,8 @@ final class LinkLifetime: @unchecked Sendable {
 
     /// The longest a send or a health check waits for the hub's verdict, in
     /// seconds: the settle window, and ten seconds for a socket to hand over a
-    /// close it has begun to answer. Reaching it is an error, never acceptance.
+    /// close it has begun to answer. A link that ends without a code just before
+    /// has `closeCodeGraceMs` more. Reaching it is an error, never acceptance.
     static let verdictWaitLimit = TimeInterval(refusalSettleMs) / 1000 + 10
 
     /// Whether a close is the hub refusing the credentials rather than a drop.
@@ -170,6 +171,7 @@ final class LinkLifetime: @unchecked Sendable {
     let judged = AsyncGate()
     private let lock = NSLock()
     private var isHeld = false
+    private var endedHere = false, hungUp = false
     private var handshakeAt: TimeInterval?
     private var endedAt: TimeInterval?
     private var code: Int?
@@ -249,7 +251,9 @@ final class LinkLifetime: @unchecked Sendable {
         // waiting for a late code.
         guard lock.locked({ closedRefusingLocked(code: code ?? 1005) }) else { return nil }
         await awaitLateCode()
-        return refused ? refusalAfterHandshake() : nil
+        if refused { return refusalAfterHandshake() }
+        try Task.checkCancellation()
+        return nil
     }
 
     /// Whether the hub refused this client's own key: a refusal as an XX
@@ -327,8 +331,17 @@ final class LinkLifetime: @unchecked Sendable {
     /// close was already on the socket; no other will be learnt. One the hub
     /// ended first keeps its grace for a late code.
     func endHere(closeCode: Int?) {
+        lock.locked { if endedAt == nil { endedHere = true } }
         if end(closeCode: closeCode) { coded.open() }
     }
+
+    /// Notes that the caller is closing this connection, while it is still up:
+    /// that ends a wait on it without an error. It is kept with the connection,
+    /// so closing another one says nothing about this one.
+    func callerHangsUp() { lock.locked { if endedAt == nil { hungUp = true } } }
+    var callerHungUp: Bool { lock.locked { hungUp } }
+    /// Whether this side ended the connection.
+    var closedHere: Bool { lock.locked { endedHere } }
 
     /// When the connection ended without a code, waits for one until the
     /// grace after the close is up.
@@ -354,11 +367,12 @@ final class LinkLifetime: @unchecked Sendable {
 /// Throws the refusal when the hub closed the session as one, also when that
 /// close won the race and the write itself failed, and a connection error when
 /// the session ended otherwise, or the verdict did not come, before the hub was
-/// known to hold it. `hungUp` says whether the caller has closed the connection
-/// since: then the frame was written and the caller ended the wait, which is no
-/// error, unless the hub had refused by then.
+/// known to hold it. `hungUp` says whether it was the caller who closed that
+/// session: then the frame was written and the caller ended the wait, which is
+/// no error, unless the hub had refused by then. A write that fails keeps its own
+/// error when no refusal explains it, also when the task is cancelled meanwhile.
 func sendConfirmed(
-    on link: LinkLifetime?, hungUp: () -> Bool,
+    on link: LinkLifetime?, hungUp: (LinkLifetime) -> Bool,
     write: (_ onLink: (LinkLifetime) -> Void) async throws -> Void
 ) async throws {
     var link = link
@@ -371,7 +385,7 @@ func sendConfirmed(
     // A transport that cannot tell is not waited on.
     guard let link, !link.held else { return }
     if let refusal = try await link.awaitVerdict() { throw refusal }
-    if link.held || hungUp() { return }
+    if link.held || hungUp(link) { return }
     throw ThalovantConnectionError(
         link.ended.isOpen
             ? "The hub link closed right after the handshake, before the hub had confirmed the session; the message may not have reached the hub."
@@ -534,8 +548,6 @@ public final class HiveMindWSSTransport: NSObject, HiveMindBusTransport, @unchec
     /// nobody held would be gone before its late code arrived.
     private var retiredSocket: (any HiveSocket)?
     private var retiredLifetime: LinkLifetime?
-    /// Counts `disconnect()` calls, so a send that waits sees the one that ends it.
-    private var disconnects = 0
 
     var lifetime: LinkLifetime? { lock.locked { currentLifetime } }
 
@@ -755,7 +767,6 @@ public final class HiveMindWSSTransport: NSObject, HiveMindBusTransport, @unchec
     }
 
     public func disconnect() async {
-        lock.locked { disconnects += 1 }
         let (socket, session, open, handshake, ending) = lock.locked { () -> ((any HiveSocket)?, URLSession?, AsyncGate, AsyncGate, LinkLifetime?) in
             let pair = (self.socket, self.session, openGate, handshakeGate, currentLifetime)
             self.socket = nil; self.session = nil
@@ -778,8 +789,7 @@ public final class HiveMindWSSTransport: NSObject, HiveMindBusTransport, @unchec
     /// Sends one message and returns once it is written and the hub is known to
     /// hold the session, on the terms of `ThalovantClient.emit`.
     public func send(_ message: HiveMessage, encrypt: Bool = true) async throws {
-        let (link, before) = lock.locked { (currentLifetime, disconnects) }
-        try await sendConfirmed(on: link, hungUp: { lock.locked { disconnects != before } }) { onLink in
+        try await sendConfirmed(on: lifetime, hungUp: { $0.closedHere }) { onLink in
             try await write(message, encrypt: encrypt, onLink: onLink)
         }
     }
@@ -985,18 +995,20 @@ public final class HiveMindWSSTransport: NSObject, HiveMindBusTransport, @unchec
             : "HiveMind WSS connection failed: \(detail)"
         // A refusal or a changed hub key keeps its kind through the gates.
         let failure = ThalovantConnectionError(explanation, kind: (error as? ThalovantConnectionError)?.kind ?? .other)
-        let detached = lock.locked { () -> (URLSession?, AsyncGate, AsyncGate, LinkLifetime?)? in
+        let detached = lock.locked { () -> (URLSession?, AsyncGate, AsyncGate)? in
             guard self.socket === socket else { return nil }
             let ending = currentLifetime
-            let old = (session, openGate, handshakeGate, ending)
+            let old = (session, openGate, handshakeGate)
             self.socket = nil; session = nil; connectedFlag = false; handshakeCompleteFlag = false
             lastErrorMessage = failure.message
             negotiator?.connection?.close(); negotiator = nil
             retiredSocket = socket; retiredLifetime = ending
+            // With the socket, not after it: a disconnect() in between would
+            // end the link without the hub's code.
+            ending?.end(closeCode: closeCode)
             return old
         }
-        guard let (session, open, handshake, ending) = detached else { return }
-        ending?.end(closeCode: closeCode)
+        guard let (session, open, handshake) = detached else { return }
         open.fail(failure); handshake.fail(failure)
         socket.cancel(with: .goingAway, reason: nil); session?.invalidateAndCancel()
     }

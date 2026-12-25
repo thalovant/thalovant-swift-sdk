@@ -21,11 +21,11 @@
 | Fact | Value |
 | :--- | :--- |
 | Calls | `emit`, `reply`, `sendUtterance`, `sendAction`, `sendCode`, `propagate`, `escalate`, `broadcast` on `ThalovantClient`; the sends of `ThalovantConversation`; `HubSession.emit`, `reply`; `HiveMindWSSTransport.send`, `emitBus` |
-| Returning means | the frame is written and the hub holds the session, not that the hub acted on it |
+| Returning means | the frame is written and the hub holds the session, not that the hub acted on it. One exception: a call the caller cuts short with `close()` returns without the hub's confirmation, unless a refusal had arrived |
 | Session known to be held | KK handshake; a frame from the hub under the session's keys; link still open 750 ms after the handshake |
 | Hub refused this client's key | `ThalovantConnectionError`, `.refused`, `clientKeyRejected` (`keyFolder`, `otherKeyFolder`) |
 | Hub refused otherwise / link closed otherwise | kind `.refused` / kind `.other` |
-| Added wait | about 750 ms from the handshake on a silent link just opened with XX; 0 otherwise; never more than 10.75 s, then an error |
+| Added wait | about 750 ms from the handshake on a silent link just opened with XX; 0 otherwise; never more than 11 s, then an error |
 | Health | `healthcheck` throws the refusal; `doctor` fails `connect` with it; `ThalovantHealth.confirmed` |
 | Code | `sendConfirmed`, `LinkLifetime`, `HiveMindWSSTransport.watchSettleWindow` (`Transport.swift`); `ThalovantClient.publish` (`Client.swift`) |
 | Tests | `SentMeansAcceptedTests`, `LinkVerdictTests` |

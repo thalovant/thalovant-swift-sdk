@@ -256,7 +256,8 @@ public func homeResponse(to request: HomeRequest, answer: HomeAnswer) -> JSONObj
 extension ThalovantReplying {
     /// Answers one `thalovant.home.request`: runs `handler`, then replies
     /// whatever happened. Returns the payload it sent, or nil when there was
-    /// no time left to send one.
+    /// no time left to send one, or to learn that the hub holds the session it
+    /// went out on (see `ThalovantClient.emit`).
     ///
     /// Everything happens inside `hubTimeout`, counted from this call: the hub
     /// gives up on a request after that, and an answer it has given up on only
