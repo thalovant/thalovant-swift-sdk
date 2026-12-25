@@ -4,6 +4,8 @@
 
 Before: 4 automated review comments on #60, #61 and #66 had no answer. Each was checked against `main` (5fbfcb7). Three were still true and are fixed here: the first connect of a session's question, a backslash in a password, and a test that opened a socket to port 1. The fourth (a combining mark after `@`) was fixed in 0.13.6. Found on the way: `MqttBrokerCredentials` printed the login in its `endpoint`; it no longer does.
 
+An older comment on #57 (a login in `default_master` shown when a create result is printed) was fixed in 0.13.5; `ReflectionRedactionTests` now covers it.
+
 Changed: `Session.swift`, `Protocols.swift`, `Identity.swift`, their tests, `contracts/sdk-parity.json` (hashes of this repository's files; no reference digest added).
 
 Verification: on Linux (Swift 6.3.2), the 10 tests of `QuestionTimeoutTests` and `Parity0142Tests` pass; against unfixed `main` 3 of them fail, one for each fix (the question outlasted its 0.5 s timeout by 7.5 s there). The queued-question test passes on both and pins what must not change. 109 tests of the session, link, runtime, redaction and version classes pass. The full suite, Swift 5.10 and macOS run in CI. No production hub, no device.

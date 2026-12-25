@@ -13,10 +13,10 @@ final class ReflectionRedactionTests: XCTestCase {
             "access_key": .string("LEAK-ACCESS-KEY"),
             "password": .string("LEAK-PASSWORD"),
             "site_id": .string("bridge"),
-            "default_master": .string("wss://home.example.com"),
+            "default_master": .string("wss://zoe:LEAK-MASTER@home.example.com"),
             "default_port": .number(443),
             "mqtt": .object([
-                "endpoint": .string("mqtts://m.example.com:8883"),
+                "endpoint": .string("mqtts://zoe:LEAK-BROKER@m.example.com:8883"),
                 "username": .string("LEAK-MQTT-USER"),
                 "password": .string("LEAK-MQTT-PASSWORD"),
             ]),
@@ -28,7 +28,10 @@ final class ReflectionRedactionTests: XCTestCase {
         let client: JSONObject = [
             "id": .string("client-1"),
             "spec": .object(["connection_type": .string("connector"), "apiKey": .string("LEAK-SPEC-KEY"), "password": .string("LEAK-SPEC-PASSWORD")]),
-            "initial_identify": .object(["access_key": .string("LEAK-ACCESS-KEY"), "password": .string("LEAK-PASSWORD")]),
+            "initial_identify": .object([
+                "access_key": .string("LEAK-ACCESS-KEY"), "password": .string("LEAK-PASSWORD"),
+                "default_master": .string("wss://zoe:LEAK-MASTER@home.example.com"),
+            ]),
             "initial_identify_token": .string("LEAK-TOKEN"),
         ]
         return BootstrapIdentityResult(
@@ -59,6 +62,7 @@ final class ReflectionRedactionTests: XCTestCase {
         XCTAssertTrue(text.contains("client-1") && text.contains("home.example.com"))
         // The stored values and the explicit form are unchanged.
         XCTAssertEqual(result.identity.accessKey, "LEAK-ACCESS-KEY")
+        XCTAssertEqual(result.identity.defaultMaster, "wss://zoe:LEAK-MASTER@home.example.com")
         XCTAssertEqual(result.client["initial_identify_token"]?.stringValue, "LEAK-TOKEN")
         XCTAssertTrue("\(result.asJSON(includeSecrets: true))".contains("LEAK-ACCESS-KEY"))
         XCTAssertFalse("\(result.asJSON())".contains("LEAK"))
