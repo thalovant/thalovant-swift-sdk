@@ -37,7 +37,7 @@ Add the package to your `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/thalovant/thalovant-swift-sdk", from: "0.13.8"),
+    .package(url: "https://github.com/thalovant/thalovant-swift-sdk", from: "0.13.9"),
 ]
 ```
 
@@ -72,6 +72,41 @@ Keep `result.identity` secret: it carries the client credentials the hub trusts,
 and the raw hub and client resources carry bootstrap credentials too.
 `result.asJSON()` redacts all of them; only `result.asJSON(includeSecrets:
 true)` returns the real secrets, so never log or persist that variant.
+
+## A send that returns
+
+`emit`, `reply`, `sendUtterance`, `sendAction`, `sendCode`, `propagate`,
+`escalate` and `broadcast` wait for no answer. Before you rely on one:
+
+- Returning means the message was written and the hub holds the session. It does
+  not mean the hub acted on it: a hub can take a message and drop or deny it
+  without a word. Use `ask` when the answer matters.
+- A refusal that arrives later than 750 ms after the handshake is not seen.
+- The first of these calls on a link opened with a key the hub has not seen
+  returns about 750 ms after the handshake, unless the hub sends something
+  first. The message goes out at once; only the return waits. Later connections
+  and a link already in use add no wait.
+- Calling `close()` while one waits makes it return at once, without the hub's
+  confirmation, unless the hub had refused by then.
+
+A hub that does not accept the connection closes it. The call then throws, and
+the message is never written a second time:
+
+```swift
+do {
+    try await client.emit("my.app.event", data: ["ok": true])
+} catch let error as ThalovantConnectionError where error.clientKeyRejected {
+    // The hub pinned another Noise key for this identity. This client's key is
+    // in error.keyFolder; another program may keep one in error.otherKeyFolder.
+    // Share the key folder, or pair again.
+} catch let error as ThalovantConnectionError where error.kind == .refused {
+    // The hub refused the credentials.
+}
+```
+
+`client.healthcheck()` waits the same way and throws the refusal. In its result,
+`connected` and `handshakeComplete` speak for this side only; `confirmed` says
+the hub holds the session.
 
 ## Sign in
 

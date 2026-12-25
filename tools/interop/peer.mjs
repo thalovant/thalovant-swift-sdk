@@ -53,7 +53,50 @@ function finish(error) {
   httpServer.closeIdleConnections();
 }
 
-server.on('connection', socket => {
+// A hub's verdict on a first-contact link, as a real network shows it: XX as the
+// responder, then the client's HELLO and one event read without an answer, then
+// a close with `code`, or with no status, or no close at all ('keep').
+const verdicts = ['1008', 'none', 'keep'];
+let judged = 0;
+function judge(socket, verdict) {
+  const hello = {node_id: `${nodeID}-${verdict}`, pubkey: 'fixture'};
+  const offer = {max_protocol_version: 3, binarize: true, encodings: ['JSON-HEX'], ciphers: ['AES-GCM'],
+    noise: {patterns: ['XXpsk2'], suites: ['25519_AESGCM_SHA256']}};
+  let handshake, session;
+  socket.on('error', finish);
+  socket.on('message', bytes => {
+    try {
+      if (session) {
+        const message = JSON.parse(Buffer.from(session.decryptFrame(bytes).payload));
+        if (message.msg_type === 'hello') return;
+        if (message.payload.type !== 'fixture.sent') throw new Error('unexpected frame before the verdict');
+        judged++;
+        if (verdict === '1008') socket.close(1008);
+        else if (verdict === 'none') socket.close();
+        return;
+      }
+      const params = JSON.parse(bytes).payload.noise;
+      if (!handshake) {
+        handshake = new n.NoiseHandshake(params.pattern, params.suite, n.derivePsk('fixture-password', hello.node_id),
+          n.buildPrologue(hello, offer, n.noiseProtocolName(params.pattern, params.suite)), staticKey, undefined, false);
+        handshake.readMessage(Buffer.from(params.msg, 'hex'));
+        const reply = handshake.writeMessage(Buffer.from('{"encoding":"JSON-HEX"}'));
+        socket.send(JSON.stringify({msg_type: 'shake', payload: {noise: {msg: Buffer.from(reply).toString('hex')}}}));
+      } else handshake.readMessage(Buffer.from(params.msg, 'hex'));
+      if (handshake.isFinished) session = handshake.intoSession();
+    } catch (error) { finish(error); }
+  });
+  socket.send(JSON.stringify({msg_type: 'hello', payload: hello}));
+  socket.send(JSON.stringify({msg_type: 'shake', payload: offer}));
+}
+
+server.on('connection', (socket, request) => {
+  const verdict = /^\/verdict\/(\w+)/.exec(request.url)?.[1];
+  if (verdict) {
+    if (verdicts.includes(verdict)) judge(socket, verdict);
+    else finish(new Error('unknown verdict'));
+    return;
+  }
   const batch = ++connections;
   if (batch > 2 || barriers !== batch - 1 || closedBatches !== batch - 1 || exchanges !== (batch - 1) * 5) {
     finish(new Error('unexpected extra or overlapping connection'));
@@ -116,7 +159,7 @@ server.on('connection', socket => {
       return;
     }
     closedBatches++;
-    if (closedBatches === 2) finish();
+    if (closedBatches === 2) finish(judged === verdicts.length ? undefined : new Error(`${judged} of ${verdicts.length} verdicts were asked for`));
   });
 });
 httpServer.on('error', finish);

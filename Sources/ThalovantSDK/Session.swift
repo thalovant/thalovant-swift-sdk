@@ -336,7 +336,9 @@ public final class HubSession: @unchecked Sendable {
       for watcher in watchers.values { watcher.yield(isUp) }
     }
   }
-  private func drop() async {
+  /// `hungUp` is the session itself being closed; anything else that drops a
+  /// client is not the caller hanging up on a reply still waiting on it.
+  private func drop(hungUp: Bool = false) async {
     let old = lock.locked { () -> ThalovantClient? in
       let old = client
       client = nil
@@ -347,7 +349,7 @@ public final class HubSession: @unchecked Sendable {
       return old
     }
     setState(false)
-    await old?.close()
+    if hungUp { await old?.close() } else { await old?.letGo() }
   }
   /// Lets go of a client that never became the session's, or stopped being it.
   private func retire(_ stale: ThalovantClient) async {
@@ -359,7 +361,7 @@ public final class HubSession: @unchecked Sendable {
         listener.bound = nil
       }
     }
-    await stale.close()
+    await stale.letGo()
   }
   private func ensure(settle: Bool = false) async throws -> ThalovantClient {
     let held = try lock.locked { () throws -> ThalovantClient? in
@@ -636,6 +638,8 @@ public final class HubSession: @unchecked Sendable {
         requestId: requestId, replySettle: replySettle, emptyReplyWait: emptyReplyWait, implicit: timeout == nil, sessionClosed: { self.isClosed })
     }
   }
+  /// `ThalovantClient.emit` on a live link: returning means the event was
+  /// written and the hub holds the session, not that the hub acted on it.
   public func emit(_ eventType: String, data: JSONObject = [:], context: JSONObject = [:])
     async throws
   { try await call { try await $0.emit(eventType, data: data, context: context) } }
@@ -648,6 +652,7 @@ public final class HubSession: @unchecked Sendable {
   /// and writes them one at a time. With no live client it connects first,
   /// like any call. A reply withdrawn -- its task cancelled while it waited
   /// behind another frame -- is never sent and leaves the link as it was.
+  /// Returns on the terms of `ThalovantClient.emit`.
   public func reply(
     to event: ThalovantEvent, type: String, data: JSONObject = [:], context: JSONObject = [:]
   ) async throws {
@@ -665,7 +670,7 @@ public final class HubSession: @unchecked Sendable {
       do {
         try await acquire()
         defer { release() }
-        await drop()
+        await drop(hungUp: true)
         lock.locked { listeners.removeAll() }
       } catch { /* This internally owned task is never cancelled. */  }
     }.value

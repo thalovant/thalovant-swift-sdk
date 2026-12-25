@@ -1,5 +1,17 @@
 # FAQ: thalovant-swift-sdk
 
+**`emit` returned. Did the hub act on the message?**
+Not necessarily. Returning from `emit`, `reply`, `sendUtterance`, `sendAction`, `sendCode`, `propagate`, `escalate` or `broadcast` means the message was written and the hub holds the session. A hub can still drop or deny a message without closing, and a refusal later than 750 ms after the handshake is not seen. If you call `close()` while the call waits, it returns without the hub's confirmation. Use `ask` when the answer matters. Code: `sendConfirmed` and `LinkLifetime` (`Sources/ThalovantSDK/Transport.swift`).
+
+**Why does `emit` or `sendUtterance` throw "The hub refused this client's Noise key"?**
+The hub pins the first Noise key a connection shows it and refuses any other. An identity copied without its key folder gets a new key, and the hub closes the link when it sees it. Until 0.13.9 these calls returned as if the message had gone out. The error's `keyFolder` and `otherKeyFolder` say where to look: point `ThalovantFileNoiseStore(directory:identityScope:)` at the folder that holds the key the hub trusts, or pair again.
+
+**Why is the first `emit` on a new connection slower than the next ones?**
+Only with a key the hub has not seen. The hub accepts such a key with silence and refuses it by closing, so the first send returns about 750 ms after the handshake, or as soon as the hub sends anything. The message is written before the wait. Later connections use KK, whose answer is the hub's verdict.
+
+**`connected` is true. Is the link healthy?**
+Only if `confirmed` is true as well. `connected`, `handshakeComplete` and the phase `ready` say this side finished the handshake; the hub may still close the link. `healthcheck` (`Sources/ThalovantSDK/Runtime.swift`) waits for the hub's side and throws the refusal.
+
 **What happens to a question when the connection drops?**
 If the link was up and drops, `ThalovantClient.ask` waits up to 6 seconds (less if the caller's timeout is shorter) for it to come back and sends the question then. If the link goes after any part of the question was written, the call fails and the question is not sent again: it may already have run. Ask again only if running it twice is harmless.
 

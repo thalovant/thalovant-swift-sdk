@@ -18,6 +18,12 @@
 - **Proposal:** add a "Sign in" section there in the same release train as 0.12.0, mirroring the README's.
 - **Impact:** medium for discoverability.
 
+## Say the refusal from `ask` too
+
+- **Problem:** a question written on a link the hub then refuses waits out its deadline and throws a timeout, although the refusal was read milliseconds after the write. `ask` (`Sources/ThalovantSDK/Client.swift`) watches the link only once the hub has queued the turn.
+- **Proposal:** let `ask` hold the session's verdict (`LinkLifetime.awaitVerdict`) beside its answer, and throw the refusal when it is read. The Python reference would need the same change.
+- **Impact:** a wrong key is said at once instead of after 12 s; no added wait on an accepted link.
+
 ## Drop the old reference digest after the Python merge
 
 - **Problem:** `contracts/sdk-parity.json` accepts both `57c7e71f6456` (current) and `6dfb3bb31ac7` (the final candidate) during the rollout.

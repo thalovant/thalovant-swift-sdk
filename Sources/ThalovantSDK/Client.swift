@@ -43,7 +43,8 @@ public final class ThalovantClient: @unchecked Sendable {
     /// Whether this client has had a link since a question last waited for one
     /// in vain: only then does a question wait for the link.
     private var linkProven = false
-    /// Counts `close()` calls, so a waiting question sees the one that ends it.
+    /// Counts the times this client's link was closed from here, so a waiting
+    /// question sees the one that ends it.
     private var closes = 0
 
     /// The conversation each session id is in the middle of.
@@ -248,7 +249,22 @@ public final class ThalovantClient: @unchecked Sendable {
 
     public func close() async {
         linkLock.locked { closes += 1 }
+        // A caller hanging up ends a waiting send without an error.
+        transport.lifetime?.callerHangsUp()
         await transport.disconnect()
+    }
+
+    /// Closes the link without counting as the caller hanging up: a
+    /// `HubSession` giving up on a client another of its calls may be using.
+    func letGo() async {
+        linkLock.locked { closes += 1 }
+        await transport.disconnect()
+    }
+
+    /// Writes one fire-and-forget frame on the link `connect()` just returned,
+    /// then waits until the hub is known to hold its session; see `emit`.
+    private func publish(_ write: (_ onLink: (LinkLifetime) -> Void) async throws -> Void) async throws {
+        try await sendConfirmed(on: transport.lifetime, hungUp: { $0.callerHungUp }, write: write)
     }
 
     /// Connects and sends one question, once. A link that was up and is down,
@@ -376,12 +392,13 @@ public final class ThalovantClient: @unchecked Sendable {
         return ThalovantSubscription { [transport] in transport.removeMessageHandler(id) }
     }
 
-    /// Sends an event across the hive; every node sees it once.
+    /// Sends an event across the hive; every node sees it once. Returns on the
+    /// terms of `emit`.
     public func propagate(_ eventType: String, data: JSONObject = [:], context: JSONObject = [:]) async throws {
         try await sendHive("propagate", eventType, data: data, context: context)
     }
 
-    /// Sends an event up to the parent node.
+    /// Sends an event up to the parent node. Returns on the terms of `emit`.
     public func escalate(_ eventType: String, data: JSONObject = [:], context: JSONObject = [:]) async throws {
         try await sendHive("escalate", eventType, data: data, context: context)
     }
@@ -393,7 +410,7 @@ public final class ThalovantClient: @unchecked Sendable {
     /// is disconnected for misbehaviour. Nothing here can check first: a hub's
     /// HELLO carries its public key, peer name and node id, and nothing about
     /// what this client may do, so a refusal arrives as a closed socket on the
-    /// next read.
+    /// next read. Returns on the terms of `emit`.
     public func broadcast(_ eventType: String, data: JSONObject = [:], context: JSONObject = [:]) async throws {
         try await sendHive("broadcast", eventType, data: data, context: context)
     }
@@ -415,14 +432,43 @@ public final class ThalovantClient: @unchecked Sendable {
                 "context": .object(contextWithIdentityMetadata(context)),
             ]),
         ]
-        try await transport.sendHiveFrame(HiveMessage(msgType: kind, payload: inner))
+        try await publish {
+            try await transport.sendHiveFrame(HiveMessage(msgType: kind, payload: inner), onLink: $0)
+        }
     }
 
-    /// Emits a bus event to the hub.
+    /// Emits a bus event to the hub, without waiting for an answer to it.
+    ///
+    /// Returning means two things: the event was written to the link, and the
+    /// hub holds the session it was written on. The second is not a given on a
+    /// link opened a moment ago. After an XX handshake (the first connection
+    /// with a key, or a key the hub has not pinned) the hub's refusal arrives
+    /// only as a close, after this side is done. So on a link whose hub has not
+    /// sent anything yet, this waits for that close or for the 750 ms in which
+    /// a close is still a refusal, counted from the end of the handshake. The
+    /// event itself goes out at once. A link past that, one the hub has spoken
+    /// on and one opened with KK add no wait.
+    ///
+    /// Throws `ThalovantConnectionError` of kind `.refused` when the hub
+    /// refused the link, with `clientKeyRejected` set when it refused this
+    /// client's key, and of kind `.other` when the link ended some other way
+    /// before the hub confirmed the session. The event did not reach the hub's
+    /// bus in the first case and may not have in the second. It is never
+    /// written a second time.
+    ///
+    /// What returning cannot say: what the hub did with the event. One it drops
+    /// or denies, a link that dies with the bytes on the way, and a refusal
+    /// later than the window all look like success here; use `ask` when an
+    /// answer matters. Calling `close()` while this waits makes it return at
+    /// once, unless the hub had refused by then. Cancelling the task throws
+    /// `CancellationError`; an event already being written still goes out.
     public func emit(_ eventType: String, data: JSONObject = [:], context: JSONObject = [:]) async throws {
         guard eventType == ThalovantEvents.recognizerLoopUtterance else {
             try await connect()
-            try await transport.emitBus(type: eventType, data: data, context: contextWithIdentityMetadata(context))
+            try await publish {
+                try await transport.emitBus(
+                    type: eventType, data: data, context: contextWithIdentityMetadata(context), onLink: $0)
+            }
             return
         }
         // A fire-and-forget utterance: nothing will wait on it, but the hub may
@@ -440,10 +486,14 @@ public final class ThalovantClient: @unchecked Sendable {
         // missing one ends a question the hub never refused.
         try await connect()
         recordUntrackedSend()
-        try await transport.emitBus(type: eventType, data: data, context: contextWithIdentityMetadata(context))
+        try await publish {
+            try await transport.emitBus(
+                type: eventType, data: data, context: contextWithIdentityMetadata(context), onLink: $0)
+        }
     }
 
-    /// Sends an utterance without waiting for a reply.
+    /// Sends an utterance without waiting for a reply. Returns on the terms of
+    /// `emit`.
     public func sendUtterance(
         _ text: String,
         lang: String = "en-us",
@@ -552,7 +602,7 @@ public final class ThalovantClient: @unchecked Sendable {
                 try await self.deliverQuestion(deadline: started + timeout, closesBefore: closesBefore) {
                     if implicit { state.admit(until: started + timeout) }
                     try await self.transport.emitBus(type: ThalovantEvents.recognizerLoopUtterance,
-                        data: utterancePayload(text: prompt, lang: lang), context: correlatedContext)
+                        data: utterancePayload(text: prompt, lang: lang), context: correlatedContext, onLink: { _ in })
                 }
             } catch { state.failOperation(error, deadline: started + timeout + state.grace, replySettle: replySettle, emptyReplyWait: emptyReplyWait) }
         }
