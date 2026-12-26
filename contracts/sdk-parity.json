@@ -181,7 +181,7 @@
         "Tests/ThalovantSDKTests/HubSessionLinkTests.swift": "d2b112db7c4f0ca10336603cee428955b5f049b774a3ddb3818d1b136aae8e88",
         "Tests/ThalovantSDKTests/LinkKeepingVectorTests.swift": "625eb097ef2366daab041d5e22f0f6ab2aa5cd3c6ece61085160aed25bfb8437",
         "Tests/ThalovantSDKTests/MovesTests.swift": "12ec753be4e34701147feacf1071eab9226426fcbe542421a9b492247e53994f",
-        "Tests/ThalovantSDKTests/PingTests.swift": "ba20cd6fa35019dd61ba4f231384c562fafabb56c9bdaf1db1999e290c0f56c3"
+        "Tests/ThalovantSDKTests/PingTests.swift": "6760245ebc00bdfe4b9387b938ea0b71e3b04bcacbd177f7bb27efdf087d39e0"
       },
       "vectors": {
         "home-link-vectors.json": "Tests/ThalovantSDKTests/Fixtures/home-link-vectors.json",
@@ -316,7 +316,7 @@
       "status": "required",
       "tests": {
         "Tests/ThalovantSDKTests/MovesTests.swift": "12ec753be4e34701147feacf1071eab9226426fcbe542421a9b492247e53994f",
-        "Tests/ThalovantSDKTests/PingTests.swift": "ba20cd6fa35019dd61ba4f231384c562fafabb56c9bdaf1db1999e290c0f56c3",
+        "Tests/ThalovantSDKTests/PingTests.swift": "6760245ebc00bdfe4b9387b938ea0b71e3b04bcacbd177f7bb27efdf087d39e0",
         "Tests/ThalovantSDKTests/QuestionDeadlineTests.swift": "77bf3cb9f1d04deedd20cc4126c734d4c0c073717391d8ca07c5f69cbdd0c1d3",
         "Tests/ThalovantSDKTests/QuestionOverADroppedLinkTests.swift": "fc863b758d8e4ccc02001757ea43d07073ed2ccd043e6c1f01b221b718dd561d",
         "Tests/ThalovantSDKTests/QuestionTimeoutTests.swift": "bba77bb25846656f0e2a4db7fe79a734ac0d3f0c392f412cac28edee1a06c363",

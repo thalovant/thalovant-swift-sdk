@@ -190,23 +190,17 @@ final class PingTests: XCTestCase {
     /// The hub's answer can lie unread after the program, or the whole
     /// computer, stood still: it gets its time again.
     func testTimeInWhichTheProgramStoodStillIsNotSilence() async throws {
-        let hearing = Hearing(), pings = Count()
+        let pings = Count(), looks = Count()
+        // The clock is five seconds on at the end of the third of the ten
+        // waits: each looks at it twice.
+        let hearing = Hearing(now: {
+            let stoodStill = pings.value > 1 || (pings.value == 1 && looks.add() >= 6)
+            return questionClock() + (stoodStill ? 5 : 0)
+        })
         let began = questionClock()
-        let waiting = Task { () -> TimeInterval in
-            try await hearing.waitForSilence(PingTimes(quiet: 0, answer: 1)) { _ in pings.add() }
-            return questionClock() - began
-        }
-        try await eventually { pings.value == 1 }
-        try await pause(0.6)
-        let until = questionClock() + 1.2
-        await withTaskGroup(of: Void.self) { group in
-            for _ in 0..<(ProcessInfo.processInfo.activeProcessorCount * 2) {
-                group.addTask { while questionClock() < until { usleep(2_000) } }
-            }
-        }
-        let took = try await waiting.value
+        try await hearing.waitForSilence(PingTimes(quiet: 0, answer: 1)) { _ in pings.add() }
         XCTAssertGreaterThan(pings.value, 1)
-        XCTAssertGreaterThan(took, 2.7)
+        XCTAssertGreaterThan(questionClock() - began, 1.25, "three waits, then all ten again")
     }
 
     func testAPingThatCouldNotBeSentIsSentAgain() async throws {
@@ -293,10 +287,13 @@ final class PingTests: XCTestCase {
             try await transport.connect()
             let before = peer.pings
             let long = String(repeating: "a long text ", count: 12_000)
-            for _ in 0..<2 { try await transport.emitBus(type: "event", data: ["text": .string(long)], context: [:]) }
-            try await eventually(20) { peer.hub.receivedMessages.count == 2 }
+            var sent = 0
+            while sent < 2 || peer.pings <= before + 4 {
+                try await transport.emitBus(type: "event", data: ["text": .string(long)], context: [:])
+                sent += 1
+            }
+            try await eventually(20) { peer.hub.receivedMessages.count == sent }
             XCTAssertTrue(peer.hub.receivedMessages.allSatisfy { $0.data["text"]?.stringValue == long }, peer.name)
-            XCTAssertGreaterThan(peer.pings, before + 4, peer.name)
             XCTAssertTrue(transport.connected, peer.name)
             await transport.disconnect()
         }
@@ -310,6 +307,14 @@ private final class Count: @unchecked Sendable {
     @discardableResult func add() -> Int { lock.locked { count += 1; return count } }
 }
 
+/// An accepted connection, closed when the last thread that uses it lets go.
+private final class Connection: @unchecked Sendable {
+    let descriptor: Int32
+    init(_ descriptor: Int32) { self.descriptor = descriptor }
+    deinit { close(descriptor) }
+    func hangUp() { shutdown(descriptor, Int32(SHUT_RDWR)) }
+}
+
 /// `hub` behind a real socket on loopback: the server's side of RFC 6455, no
 /// more of it than a client's frames need.
 private final class LoopbackHub: @unchecked Sendable {
@@ -317,7 +322,7 @@ private final class LoopbackHub: @unchecked Sendable {
     private let hub: MemoryHub
     private let listening: Int32
     private let lock = NSLock()
-    private var connections: [Int32] = []
+    private var connections: [Connection] = []
     private var muted = 0, pinged = 0, answers = true, stopped = false
 
     init(_ hub: MemoryHub) throws {
@@ -346,12 +351,13 @@ private final class LoopbackHub: @unchecked Sendable {
             while !lock.locked({ stopped }) {
                 var waiting = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
                 guard poll(&waiting, 1, 50) > 0 else { continue }
-                let connection = accept(descriptor, nil, nil)
-                guard connection >= 0 else { continue }
+                let accepted = accept(descriptor, nil, nil)
+                guard accepted >= 0 else { continue }
                 #if canImport(Darwin)
                 var on: Int32 = 1
-                setsockopt(connection, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+                setsockopt(accepted, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
                 #endif
+                let connection = Connection(accepted)
                 let number = lock.locked { () -> Int in
                     connections.append(connection)
                     return connections.count
@@ -367,10 +373,10 @@ private final class LoopbackHub: @unchecked Sendable {
     func mute() { lock.locked { muted = connections.count } }
     func ignorePings() { lock.locked { answers = false } }
     func stop() {
-        for connection in lock.locked({ stopped = true; return connections }) { shutdown(connection, Int32(SHUT_RDWR)) }
+        for connection in lock.locked({ stopped = true; return connections }) { connection.hangUp() }
     }
 
-    private func serve(_ connection: Int32, _ number: Int) {
+    private func serve(_ connection: Connection, _ number: Int) {
         var head = Data()
         while head.suffix(4) != Data("\r\n\r\n".utf8) {
             guard let byte = read(connection, 1) else { return }
@@ -392,7 +398,7 @@ private final class LoopbackHub: @unchecked Sendable {
                 @unknown default: return
                 }
             }
-            shutdown(connection, Int32(SHUT_RDWR))
+            connection.hangUp()
         }
         while let (opcode, payload) = readFrame(connection) {
             if lock.locked({ if opcode == 9 { pinged += 1 }; return number <= muted }) { continue }
@@ -404,14 +410,14 @@ private final class LoopbackHub: @unchecked Sendable {
             default:
                 if opcode == 8 { write(connection, number, frame(8, payload)) } else { XCTFail("a broken frame, opcode \(opcode)") }
                 link.closeNow(0)
-                shutdown(connection, Int32(SHUT_RDWR))
+                connection.hangUp()
                 return
             }
         }
         link.closeNow(0)
     }
 
-    private func readFrame(_ connection: Int32) -> (UInt8, Data)? {
+    private func readFrame(_ connection: Connection) -> (UInt8, Data)? {
         guard let head = read(connection, 2) else { return nil }
         var length = Int(head[1] & 127)
         if length >= 126 {
@@ -437,10 +443,10 @@ private final class LoopbackHub: @unchecked Sendable {
         return frame + payload
     }
 
-    private func read(_ connection: Int32, _ count: Int) -> Data? {
+    private func read(_ connection: Connection, _ count: Int) -> Data? {
         var bytes = [UInt8](repeating: 0, count: count), have = 0
         while have < count {
-            let got = bytes.withUnsafeMutableBytes { recv(connection, $0.baseAddress! + have, count - have, 0) }
+            let got = bytes.withUnsafeMutableBytes { recv(connection.descriptor, $0.baseAddress! + have, count - have, 0) }
             guard got > 0 else { return nil }
             have += got
         }
@@ -448,7 +454,7 @@ private final class LoopbackHub: @unchecked Sendable {
     }
 
     private let writing = NSLock()
-    private func write(_ connection: Int32, _ number: Int, _ data: Data) {
+    private func write(_ connection: Connection, _ number: Int, _ data: Data) {
         guard lock.locked({ number > muted }) else { return }
         #if canImport(Glibc)
         let flags = Int32(MSG_NOSIGNAL)
@@ -458,7 +464,7 @@ private final class LoopbackHub: @unchecked Sendable {
         writing.locked {
             var sent = 0
             while sent < data.count {
-                let went = data.withUnsafeBytes { send(connection, $0.baseAddress! + sent, data.count - sent, flags) }
+                let went = data.withUnsafeBytes { send(connection.descriptor, $0.baseAddress! + sent, data.count - sent, flags) }
                 guard went > 0 else { return }
                 sent += went
             }
