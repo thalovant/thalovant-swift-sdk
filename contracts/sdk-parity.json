@@ -19,7 +19,7 @@
     },
     "binary": {
       "implementation": {
-        "Sources/ThalovantSDK/Client.swift": "1389fcfbf1e3e19d251ef17f723e3a28efe35c6912ee455e8f5c92fb058386df",
+        "Sources/ThalovantSDK/Client.swift": "588e1f48508fd124343a85d37e26e1399acb44c400895b21bc80001704a40796",
         "Sources/ThalovantSDK/HiveBinary.swift": "c6a8f509c02bfb510abe635aea550162e0c50dc042f9eb06107455f25730a29b",
         "Sources/ThalovantSDK/Transport.swift": "a71a169dc1bbfaffbb08fb28a9d8da84ae4eacd80cd4b767d578d76d9a19228f",
         "Sources/ThalovantSDK/Wire.swift": "b3f7226d394d092413d48a571399da8ad1e0cf587911f0f39f71c04df69a5a30"
@@ -129,7 +129,7 @@
     },
     "conversation": {
       "implementation": {
-        "Sources/ThalovantSDK/Client.swift": "1389fcfbf1e3e19d251ef17f723e3a28efe35c6912ee455e8f5c92fb058386df",
+        "Sources/ThalovantSDK/Client.swift": "588e1f48508fd124343a85d37e26e1399acb44c400895b21bc80001704a40796",
         "Sources/ThalovantSDK/Events.swift": "75e1ca4abbf2a92af90af7a1eee6d35ea5d8442dde21454dd658500d5fb2c220"
       },
       "reason": "carryConversation and the client's per-session memory, run against the shared conversation vectors.",
@@ -179,7 +179,7 @@
         "Tests/ThalovantSDKTests/HomeLinkVectorTests.swift": "7b83de76fc73680e4a830329aec93f07de1ce280ec563cff14000d9b9ffdf517",
         "Tests/ThalovantSDKTests/HubSessionLinkTests.swift": "d2b112db7c4f0ca10336603cee428955b5f049b774a3ddb3818d1b136aae8e88",
         "Tests/ThalovantSDKTests/LinkKeepingVectorTests.swift": "8b3d5da6ab5ef76b1553c4f560112fd4400c59407b35daedd724355cd89f570a",
-        "Tests/ThalovantSDKTests/MovesTests.swift": "df3659724c65c3d0cacdbcdf9d2c0d4d9e4d3226fd90e97da82488343273b6b6"
+        "Tests/ThalovantSDKTests/MovesTests.swift": "12ec753be4e34701147feacf1071eab9226426fcbe542421a9b492247e53994f"
       },
       "vectors": {
         "home-link-vectors.json": "Tests/ThalovantSDKTests/Fixtures/home-link-vectors.json",
@@ -239,7 +239,7 @@
     },
     "mesh": {
       "implementation": {
-        "Sources/ThalovantSDK/Client.swift": "1389fcfbf1e3e19d251ef17f723e3a28efe35c6912ee455e8f5c92fb058386df",
+        "Sources/ThalovantSDK/Client.swift": "588e1f48508fd124343a85d37e26e1399acb44c400895b21bc80001704a40796",
         "Sources/ThalovantSDK/Events.swift": "75e1ca4abbf2a92af90af7a1eee6d35ea5d8442dde21454dd658500d5fb2c220"
       },
       "reason": "onHive over the five hive kinds, and propagate/escalate/broadcast. Run against the shared mesh vectors.",
@@ -254,7 +254,7 @@
     },
     "refusal": {
       "implementation": {
-        "Sources/ThalovantSDK/Client.swift": "1389fcfbf1e3e19d251ef17f723e3a28efe35c6912ee455e8f5c92fb058386df",
+        "Sources/ThalovantSDK/Client.swift": "588e1f48508fd124343a85d37e26e1399acb44c400895b21bc80001704a40796",
         "Sources/ThalovantSDK/Errors.swift": "efe1573c2c42786f193ba6e669ace5371a6f664d696d22255014628dfcc72a23",
         "Sources/ThalovantSDK/Refusal.swift": "7dbd2c77f3cc8286d34fccc272ba8b57d721a66070628373af860aa783082335",
         "Sources/ThalovantSDK/Runtime.swift": "3935143d0e44d053c7c93a5593f8204e8566e84810ff2ab23facd652d19e2edb",
@@ -276,7 +276,7 @@
     },
     "runtime": {
       "implementation": {
-        "Sources/ThalovantSDK/Client.swift": "1389fcfbf1e3e19d251ef17f723e3a28efe35c6912ee455e8f5c92fb058386df",
+        "Sources/ThalovantSDK/Client.swift": "588e1f48508fd124343a85d37e26e1399acb44c400895b21bc80001704a40796",
         "Sources/ThalovantSDK/Events.swift": "75e1ca4abbf2a92af90af7a1eee6d35ea5d8442dde21454dd658500d5fb2c220",
         "Sources/ThalovantSDK/HomeLink.swift": "c35e0ddfd0229f1ac1953914c18b68482a0a1416f7f3b12deda38ceab4c25101",
         "Sources/ThalovantSDK/Intents.swift": "e6ecce6eed5dd4cdc12a2a22b78d9eeaef779e5b2c5411f962ccdc1dc88b3395",
@@ -312,7 +312,7 @@
       "reason": "Applicable public behavior is implemented and exercised by the named regression suites and shared fixtures. The connected-client factory owns failed connection cleanup; Python performs that dial internally and retains failed retirement before replacement. Reference 6b71813d4c50 (Python #135): one deadline and one recovery window cross the session, the client and the wait for the writer; a question out of time or given up in line is withdrawn and its link kept (QuestionDeadlineTests). Reference ebc9e9832711: HubSession.run replaces its link after a sleep or a change of network, never under a question, and with no link dials at once with the ladder afresh (Moves.swift, LinkSupervisor.moved); reply already went out beside a question (MovesTests).",
       "status": "required",
       "tests": {
-        "Tests/ThalovantSDKTests/MovesTests.swift": "df3659724c65c3d0cacdbcdf9d2c0d4d9e4d3226fd90e97da82488343273b6b6",
+        "Tests/ThalovantSDKTests/MovesTests.swift": "12ec753be4e34701147feacf1071eab9226426fcbe542421a9b492247e53994f",
         "Tests/ThalovantSDKTests/QuestionDeadlineTests.swift": "77bf3cb9f1d04deedd20cc4126c734d4c0c073717391d8ca07c5f69cbdd0c1d3",
         "Tests/ThalovantSDKTests/QuestionOverADroppedLinkTests.swift": "fc863b758d8e4ccc02001757ea43d07073ed2ccd043e6c1f01b221b718dd561d",
         "Tests/ThalovantSDKTests/QuestionTimeoutTests.swift": "bba77bb25846656f0e2a4db7fe79a734ac0d3f0c392f412cac28edee1a06c363",

@@ -166,10 +166,19 @@ public final class ThalovantClient: @unchecked Sendable {
     /// Notes a fire-and-forget utterance, pruning as it goes: a client that only
     /// ever sends and never asks would otherwise keep one entry per send for as
     /// long as it lives.
-    private func recordUntrackedSend() {
+    private func recordUntrackedSend() -> Date {
         correlationLock.locked {
-            untrackedSends.append(Date())
+            let sent = Date()
+            untrackedSends.append(sent)
             pruneUntrackedSends()
+            return sent
+        }
+    }
+
+    /// Takes one record back: its message cannot be encoded, so none of it went out.
+    private func forgetUntrackedSend(_ sent: Date) {
+        correlationLock.locked {
+            if let index = untrackedSends.firstIndex(of: sent) { untrackedSends.remove(at: index) }
         }
     }
 
@@ -491,10 +500,15 @@ public final class ThalovantClient: @unchecked Sendable {
         // record that need not have been there costs one ask its deadline; a
         // missing one ends a question the hub never refused.
         if dials { try await connect() }
-        recordUntrackedSend()
-        try await publish {
-            try await transport.emitBus(
-                type: eventType, data: data, context: contextWithIdentityMetadata(context), onLink: $0)
+        let sent = recordUntrackedSend()
+        do {
+            try await publish {
+                try await transport.emitBus(
+                    type: eventType, data: data, context: contextWithIdentityMetadata(context), onLink: $0)
+            }
+        } catch let failure as ThalovantConnectionError where failure.unsendable {
+            forgetUntrackedSend(sent)
+            throw failure
         }
     }
 

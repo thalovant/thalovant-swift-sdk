@@ -10,6 +10,8 @@ After the review of #71: a link belongs to the network of its own dial, whicheve
 
 Verification: on Linux with Swift 6.3.2, `MovesTests` (26 tests) passes 10 times in a row. Each of these fixes was switched off in turn, and the test written for it failed; before that, with the look switched off, 8 of the first 11 tests failed. The full suite passes (611 tests); with Swift 5.10.1, in the container the release uses, it builds and the session and link tests pass; and so do the source hashes, the tools tests (13) and the Node interoperability run. Measured with a release build in a separate process, over a real socket to a hub on this laptop: frozen for 25 s, a new link 1.09 and 1.07 s after it woke up; after a move whose old connection stayed open and silent behind a proxy, a new link in 1.0 to 2.9 s, of which up to 2 s is the wait for the look, about 0.3 s the handshake and 0.75 s the settle wait. Not tried: Apple platforms, a real sleep, a real hub, a phone.
 
+After the second review: an utterance that cannot be encoded no longer counts as one the hub may still refuse (`ThalovantClient.emit`, `forgetUntrackedSend`; tested in `testAReplyThatCannotBeEncodedLeavesTheLinkToTheQuestion`). Before, a question in the next ten seconds could miss a refusal of its own. The move and refusal tests pass (32).
+
 Transparency Report: AI model Claude Opus 5.6 (Claude Code). Actions: wrote the change, the tests and these notes. Oversight: task set by the owner; no line-by-line human review.
 
 ## 2026-12-25: review findings on merged pull requests (0.13.10)

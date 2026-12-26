@@ -16,6 +16,7 @@ Known issues, technical debt and review decisions, each tied to the code that sh
 - The Apple branches of `Moves.swift` were written on Linux and compile only in the macOS CI job.
 - `reply` goes out beside an `emit` too, not only beside an `ask` (older than this change): of the two, whichever the transport takes first goes first. One caller's sends keep their order.
 - Which network a link belongs to is taken just before its dial, whichever call dials (`Moves.dialling`; `HubSession.ensure`, `HiveMindBusTransport.onDial`): only a move seen after that replaces it.
+- **Known.** What the `connect` function does before it returns a client counts as one dial, from its beginning: a move seen during it, the second try of a handshake included, replaces the new link even when its last socket was opened after that move. It costs one more connection.
 - A sleep or a new address during a dial is seen too (`Moves.keepLooking`), for no ping would find it; the link is replaced once it is up. A dial is not timed as a whole.
 - **Fixed.** A `reply` that had chosen a link just as the session left it dialled again on that old client, beside the new link. It now fails.
 - **Fixed.** A message that cannot be encoded, a number that is not finite for example, counted as a broken socket and ended the link under a question (`HiveMindWSSTransport.write`). Only that send fails now, through a session's `emit` too (`ThalovantConnectionError.unsendable`, `HubSession.call`).

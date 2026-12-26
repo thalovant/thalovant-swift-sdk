@@ -526,6 +526,11 @@ final class MovesTests: XCTestCase {
             XCTFail("sent")
         } catch {}
         XCTAssertTrue(transport.connected)
+        do {
+            try await client.emit(ThalovantEvents.recognizerLoopUtterance, data: ["value": .number(.nan)])
+            XCTFail("sent")
+        } catch is ThalovantConnectionError {}
+        XCTAssertEqual(client.utterancesInFlight().sends, 0, "the hub has nothing to refuse")
         try await client.emit("hello")
         XCTAssertEqual(hub.attempts, 1)
         await client.close()
