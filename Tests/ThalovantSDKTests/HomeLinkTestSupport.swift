@@ -278,6 +278,7 @@ final class LinkFake: HiveMindBusTransport, @unchecked Sendable {
     private var current: LinkLifetime?
     private var buses: [UUID: (JSONObject) -> Void] = [:]
     private var emissions: [ThalovantEvent] = []
+    private var dialHook: (@Sendable () -> Void)?
     /// A close code the hub sends right after every handshake; nil admits.
     var closeAfterHandshake: Int?
     /// Reports that close code only after the connection has already ended,
@@ -289,6 +290,8 @@ final class LinkFake: HiveMindBusTransport, @unchecked Sendable {
     /// How long putting a frame on the wire takes; a cancelled send is never
     /// put on it.
     var sendMilliseconds = 0
+    /// Holds what is sent until it opens.
+    var sendHold: AsyncGate?
 
     var connected: Bool { lock.locked { online } }
     var handshakeComplete: Bool { connected }
@@ -299,9 +302,12 @@ final class LinkFake: HiveMindBusTransport, @unchecked Sendable {
     var emitted: [ThalovantEvent] { lock.locked { emissions } }
     var busCount: Int { lock.locked { buses.count } }
 
+    func onDial(_ hook: @escaping @Sendable () -> Void) { lock.locked { dialHook = hook } }
+
     func connect(timeout: TimeInterval) async throws {
         let (life, code, late) = lock.locked { () -> (LinkLifetime?, Int?, Bool) in
             if online { return (nil, nil, false) }
+            dialHook?()
             online = true
             errored = false
             let life = LinkLifetime()
@@ -361,6 +367,7 @@ final class LinkFake: HiveMindBusTransport, @unchecked Sendable {
         guard connected else { throw ThalovantConnectionError("The fake link is down.") }
         if sendMilliseconds > 0 { try await Task.sleep(nanoseconds: UInt64(sendMilliseconds) * 1_000_000) }
         lock.locked { emissions.append(ThalovantEvent(name: type, data: data, context: context)) }
+        try await sendHold?.wait(timeout: nil, timeoutError: nil)
         if type == ThalovantEvents.recognizerLoopUtterance && holdUtterances {
             try await AsyncGate().wait(timeout: nil, timeoutError: nil)
         }

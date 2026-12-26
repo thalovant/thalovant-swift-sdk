@@ -220,6 +220,9 @@ public final class HubSession: @unchecked Sendable {
   private var refusedSince: TimeInterval?
   private var watchers = [UUID: AsyncStream<Bool>.Continuation]()
   private let closedGate = AsyncGate()
+  /// Opens when a link comes up; a new one takes its place when that ends.
+  private var cameUp = AsyncGate()
+  private let moving = MovesUnderWay()
   private final class Listener {
     let name: String
     let handler: (ThalovantEvent) -> Void
@@ -348,6 +351,7 @@ public final class HubSession: @unchecked Sendable {
       guard up != isUp else { return }
       up = isUp
       for watcher in watchers.values { watcher.yield(isUp) }
+      if isUp { cameUp.open() } else { cameUp = AsyncGate() }
     }
   }
   /// `hungUp` is the session itself being closed; anything else that drops a
@@ -407,9 +411,12 @@ public final class HubSession: @unchecked Sendable {
     if let held { return held }
     try await lock.locked({ oldLink })?.wait(timeout: nil, timeoutError: nil)
     var fresh: ThalovantClient?
+    moving.dialling()
     do {
       let connected = try await makeClient()
       fresh = connected
+      // A question can make this client dial again by itself.
+      connected.transport.onDial { [moving] in moving.dialling() }
       try Task.checkCancellation()
       // Bound before the settle, so nothing the hub sends in its first
       // moments is missed; a link that fails the settle is retired whole.
@@ -512,33 +519,48 @@ public final class HubSession: @unchecked Sendable {
   /// `connect()` already opened is the one `run()` keeps; it does not dial
   /// again.
   public func run() async throws { try await run(watching: Moves()) }
-  func run(watching watched: Moves) async throws {
-    var moves = watched
+  func run(watching moves: Moves) async throws {
+    moving.add(moves)
+    // Beside everything else, so that a sleep during a dial is seen too.
+    let looking = Task { await moves.keepLooking() }
+    let ended: Result<Void, Error>
+    do { ended = .success(try await keepUp(moves)) } catch { ended = .failure(error) }
+    moving.remove(moves)
+    looking.cancel()
+    await looking.value
+    try ended.get()
+  }
+  private func keepUp(_ moves: Moves) async throws {
     var supervisor = LinkSupervisor(policy: policy)
     while true {
       try Task.checkCancellation()
       guard !isClosed else { return }
+      moves.look()
+      let moved = moves.next
       let decision: LinkDecision
       var failure: Error?
-      if let live = lock.locked({ client }), alive(live) {
-        let moved = await moves.during(policy.probeSeconds) { await self.waitWhileUp(live, for: $0) }
-        guard !isClosed else { return }
-        try Task.checkCancellation()
-        // Another call may have made it; one the hub held is up all the same.
-        if live.transport.lifetime?.held ?? true { _ = supervisor.after(.up, at: clock()) }
-        if alive(live) {
-          if moved { await leave(live) }
+      let current = lock.locked { client }
+      if hubHeld(current) { _ = supervisor.after(.up, at: clock()) }
+      if let live = current, alive(live) {
+        if moves.leftBehind {
+          await leave(live, moves)
           continue
         }
+        await wait(for: [live.transport.lifetime?.ended, moved], atMost: policy.probeSeconds)
+        guard !isClosed else { return }
+        try Task.checkCancellation()
+        if alive(live) { continue }
+        // The hub may have taken it while this waited.
+        if hubHeld(live) { _ = supervisor.after(.up, at: clock()) }
         debugLog?("hub link: dropped")
         try await acquire()
-        if lock.locked({ client === live }) { await drop() }
+        // A question can have brought it up again meanwhile.
+        if lock.locked({ client === live }), !alive(live) { await drop() }
         release()
         decision = supervisor.after(.dropped, at: clock())
       } else {
-        moves.settle()
         do {
-          try await moves.dialling { try await self.connect() }
+          try await connect()
           _ = supervisor.after(.up, at: clock())
           continue
         } catch is CancellationError {
@@ -571,45 +593,56 @@ public final class HubSession: @unchecked Sendable {
         throw failure ?? ThalovantConnectionError("Hub link given up.")
       case .retry(let pause):
         guard pause > 0 else { continue }
-        debugLog?("hub link: next attempt in \(wholeSeconds(pause))s")
-        let moved = await moves.during(pause) { seconds in
-          try? await self.closedGate.wait(timeout: seconds, timeoutError: nil)
-          // A link another call made meanwhile is one to watch.
-          return self.isClosed || self.lock.locked { self.up } && self.connected
+        moves.look()
+        let next = moves.next
+        // It moved during the attempt, which says nothing of here.
+        if moves.leftBehind {
+          startAfresh(&supervisor)
+          continue
         }
-        guard moved else { continue }
-        supervisor.moved()
-        if let made = lock.locked({ client }), alive(made) { await leave(made) }
+        debugLog?("hub link: next attempt in \(wholeSeconds(pause))s")
+        // A link another call makes meanwhile is one to watch.
+        await wait(for: [next, lock.locked { cameUp }], atMost: pause)
+        moves.look()
+        if next.isOpen { startAfresh(&supervisor) }
       }
     }
   }
-  /// Until the link ends, `seconds` pass, or the session closes; whether it
-  /// was one of the ends.
-  private func waitWhileUp(_ live: ThalovantClient, for seconds: TimeInterval) async -> Bool {
-    let ended = live.transport.lifetime?.ended
-    let closedGate = self.closedGate
+  /// The ladders of `run()` and of `warm()`, after a move.
+  private func startAfresh(_ supervisor: inout LinkSupervisor) {
+    supervisor.moved()
+    lock.locked {
+      nextRetry = 0
+      wait = policy.retrySeconds
+    }
+  }
+  /// Whether the hub is known to have held `current`'s link, up or not: any
+  /// call may have made it, and it ends the count of refusals.
+  private func hubHeld(_ current: ThalovantClient?) -> Bool {
+    guard let current else { return false }
+    return current.transport.lifetime?.held ?? alive(current)
+  }
+  /// Until one of `gates` opens, `seconds` pass, or the session closes.
+  private func wait(for gates: [AsyncGate?], atMost seconds: TimeInterval) async {
     await withTaskGroup(of: Void.self) { group in
-      if let ended {
-        group.addTask { try? await ended.wait(timeout: seconds, timeoutError: nil) }
+      for gate in gates + [closedGate] {
+        guard let gate else { continue }
+        group.addTask { try? await gate.wait(timeout: seconds, timeoutError: nil) }
       }
-      group.addTask { try? await closedGate.wait(timeout: seconds, timeoutError: nil) }
       _ = await group.next()
       group.cancelAll()
     }
-    return isClosed || ended?.isOpen == true || !alive(live)
   }
   /// Drops `behind`, whose link the computer moved away from, once the calls
-  /// under way on it are over; not when that link was replaced meanwhile, and
-  /// not once the session closes, which sees to it itself.
-  private func leave(_ behind: ThalovantClient) async {
-    let link = behind.transport.lifetime
+  /// under way on it are over; not when one of them brought up another link
+  /// meanwhile, and not once the session closes, which sees to it itself.
+  private func leave(_ behind: ThalovantClient, _ moves: Moves) async {
     let closedGate = self.closedGate
     await withTaskGroup(of: Void.self) { group in
       group.addTask {
         guard (try? await self.acquire()) != nil else { return }
         defer { self.release() }
-        guard !self.isClosed, self.lock.locked({ self.client === behind }), behind.transport.lifetime === link
-        else { return }
+        guard !self.isClosed, self.lock.locked({ self.client === behind }), moves.leftBehind else { return }
         self.debugLog?("hub link: replaced, the computer slept or changed network")
         await self.drop()
       }
@@ -676,6 +709,7 @@ public final class HubSession: @unchecked Sendable {
     if let question, question.deadline <= questionClock() { throw questionNotSentInTime() }
     do { return try await operation(connected) } catch {
       // Nothing was sent and nothing is wrong with the link: it stays.
+      if (error as? ThalovantConnectionError)?.unsendable == true { throw error }
       if question?.heldBack == true, connected.transport.connected, connected.transport.handshakeComplete { throw error }
       // The client waited a whole window in vain; the session does not wait another.
       if let window = question?.spentWindow { linkProof.spent(window) }

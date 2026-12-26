@@ -41,8 +41,8 @@ final class MovesTests: XCTestCase {
     private final class Hub: @unchecked Sendable {
         private let lock = NSLock()
         private var links: [LinkFake] = []
-        private var dials = 0
-        private var offline = false, refusing = false
+        private var dials = 0, failed = 0
+        private var offline = false, refusing = false, rekeyed = false
         private var gate: AsyncGate?
         var unreachable: Bool {
             get { lock.locked { offline } }
@@ -52,12 +52,18 @@ final class MovesTests: XCTestCase {
             get { lock.locked { refusing } }
             set { lock.locked { refusing = newValue } }
         }
+        var hasAnotherKey: Bool {
+            get { lock.locked { rekeyed } }
+            set { lock.locked { rekeyed = newValue } }
+        }
         /// Holds every dial until it opens.
         var dial: AsyncGate? {
             get { lock.locked { gate } }
             set { lock.locked { gate = newValue } }
         }
         var tries: Int { lock.locked { dials } }
+        /// Attempts that failed, counted as they do.
+        var failures: Int { lock.locked { failed } }
         var built: [LinkFake] { lock.locked { links } }
         func connect() async throws -> ThalovantClient {
             let away = lock.locked { () -> Bool in
@@ -65,8 +71,11 @@ final class MovesTests: XCTestCase {
                 return offline
             }
             try await dial?.wait(timeout: nil, timeoutError: nil)
-            if refuses { throw ThalovantConnectionError("not admitted", kind: .refused) }
-            if away { throw ThalovantConnectionError("no way out") }
+            if away || refuses {
+                lock.locked { failed += 1 }
+                throw ThalovantConnectionError("no", kind: away ? .other : .refused)
+            }
+            if hasAnotherKey { throw ThalovantConnectionError("another key", kind: .keyChanged) }
             let link = LinkFake()
             let client = try fakeClient(link)
             try await client.connect()
@@ -136,7 +145,6 @@ final class MovesTests: XCTestCase {
         // The look would end long after the probe.
         let runner = Task { try await session.run(watching: computer.moves(every: 30)) }
         try await eventually { session.connected && computer.looks >= 4 }
-        try await pause(1)
         computer.sleeps(3600)
         try await eventually { hub.built.count == 2 && session.connected }
         try await pause(25)
@@ -170,6 +178,42 @@ final class MovesTests: XCTestCase {
         XCTAssertFalse(link.connected)
         try await pause(5)
         XCTAssertEqual(hub.built.count, 2)
+        try await end(session, runner, computer)
+    }
+
+    func testALinkIsNotTakenFromUnderAnEmit() async throws {
+        let computer = Computer(), hub = Hub(), sent = AsyncGate()
+        let session = session(hub)
+        let runner = Task { try await session.run(watching: computer.moves()) }
+        try await eventually { session.connected && hub.built.count == 1 }
+        let link = hub.built[0]
+        link.sendHold = sent
+        let sending = Task { try await session.emit("speak") }
+        try await eventually { link.emitted.count == 1 }
+        computer.address = "198.51.100.7"
+        let looks = computer.looks
+        try await eventually { computer.looks >= looks + 4 }
+        XCTAssertEqual(hub.built.count, 1)
+        XCTAssertTrue(link.connected)
+        sent.open()
+        try await sending.value
+        try await eventually { hub.built.count == 2 && session.connected }
+        try await end(session, runner, computer)
+    }
+
+    func testALinkLeftBehindReachesNoHandler() async throws {
+        let computer = Computer(), hub = Hub()
+        let session = session(hub)
+        let subscription = try session.on(ThalovantEvents.speak) { _ in }
+        let runner = Task { try await session.run(watching: computer.moves()) }
+        try await eventually { session.connected && hub.built.count == 1 }
+        let old = hub.built[0], bound = old.busCount
+        computer.address = "198.51.100.7"
+        try await eventually { hub.built.count == 2 && session.connected }
+        XCTAssertEqual(old.busCount, bound - 1)
+        XCTAssertEqual(hub.built[1].busCount, bound)
+        subscription.close()
+        XCTAssertEqual(hub.built[1].busCount, bound - 1)
         try await end(session, runner, computer)
     }
 
@@ -214,17 +258,95 @@ final class MovesTests: XCTestCase {
         hub.unreachable = true
         let session = session(hub)
         let runner = Task { try await session.run(watching: computer.moves()) }
-        try await eventually { hub.tries == 1 }
-        try await pause(2)
+        try await eventually { hub.failures == 1 }
         hub.unreachable = false
         try await session.connect()
-        try await pause(5)
         XCTAssertEqual(hub.built.count, 1)
         hub.built[0].drop()
         try await eventually { hub.built.count == 2 && session.connected }
         computer.address = "198.51.100.7"
         try await eventually { hub.built.count == 3 && session.connected }
         try await end(session, runner, computer)
+    }
+
+    /// It was made on the new network: only a move after its dial leaves it behind.
+    func testALinkAnotherCallMadeAfterTheMoveIsKept() async throws {
+        let computer = Computer(), hub = Hub()
+        hub.unreachable = true
+        let session = session(hub, policy: Self.slow(probe: 0.05))
+        // No look of the watcher's own, which would dial before the other call.
+        let runner = Task { try await session.run(watching: computer.moves(every: 30)) }
+        try await eventually { hub.failures == 1 }
+        hub.unreachable = false
+        computer.address = "198.51.100.7"
+        try await session.connect()
+        let looks = computer.looks
+        try await eventually { computer.looks >= looks + 4 }
+        XCTAssertEqual(hub.built.count, 1)
+        XCTAssertTrue(hub.built[0].connected)
+
+        computer.address = "198.51.100.8"
+        try await eventually { hub.built.count == 2 && session.connected }
+        try await end(session, runner, computer)
+    }
+
+    /// A question can make its client dial again by itself.
+    func testALinkAQuestionBroughtUpAfterTheMoveIsKept() async throws {
+        let computer = Computer(), hub = Hub()
+        let session = session(hub, policy: Self.slow(probe: 0.05))
+        let runner = Task { try await session.run(watching: computer.moves(every: 30)) }
+        try await eventually { session.connected && hub.built.count == 1 }
+        let link = hub.built[0]
+        let asking = Task { try await session.ask("one", timeout: 30) }
+        try await eventually { self.questions(link) == 1 }
+        computer.address = "198.51.100.7"
+        link.drop()
+        try await link.connect(timeout: 1)
+        answer(link, 0)
+        let reply = try await asking.value
+        XCTAssertEqual(reply.text, "answered")
+        let looks = computer.looks
+        try await eventually { computer.looks >= looks + 4 }
+        XCTAssertEqual(hub.built.count, 1)
+        XCTAssertTrue(link.connected)
+
+        computer.address = "198.51.100.8"
+        try await eventually { hub.built.count == 2 && session.connected }
+        try await end(session, runner, computer)
+    }
+
+    func testALinkAQuestionBroughtUpAgainIsNotDroppedAfterIt() async throws {
+        let computer = Computer(), hub = Hub()
+        let session = session(hub)
+        let runner = Task { try await session.run(watching: computer.moves()) }
+        try await eventually { session.connected && hub.built.count == 1 }
+        let link = hub.built[0]
+        let asking = Task { try await session.ask("one", timeout: 30) }
+        try await eventually { self.questions(link) == 1 }
+        link.drop()
+        try await pause(10)  // run() sees the drop, and waits for the question to be over
+        try await link.connect(timeout: 1)
+        answer(link, 0)
+        let reply = try await asking.value
+        XCTAssertEqual(reply.text, "answered")
+        try await pause(5)
+        XCTAssertEqual(hub.built.count, 1)
+        XCTAssertTrue(link.connected)
+        try await end(session, runner, computer)
+    }
+
+    /// Every dial of the real transport is told, and nothing but a dial.
+    func testTheTransportTellsOfEachDial() async throws {
+        let hub = MemoryHub(), dials = Computer()
+        let transport = try hub.transport(store: MemoryNoiseStore())
+        transport.onDial { dials.sleeps(1) }
+        try await transport.connect()
+        try await transport.connect()
+        XCTAssertEqual(dials.time, 1)
+        await transport.disconnect()
+        try await transport.connect()
+        XCTAssertEqual(dials.time, 2)
+        await transport.disconnect()
     }
 
     /// The closing handshake of a link whose network is gone is never answered.
@@ -241,7 +363,10 @@ final class MovesTests: XCTestCase {
         let runner = Task { try await session.run(watching: computer.moves()) }
         try await eventually { session.connected && hub.clientPinned }
 
-        hub.lastSocket?.goSilent()
+        let silent = try XCTUnwrap(hub.lastSocket)
+        // Its hub waits for a word from it until it is closed.
+        addTeardownBlock { silent.closeNow(0) }
+        silent.goSilent()
         computer.address = "198.51.100.7"
         let moved = questionClock()
         try await eventually { hub.attempts == 2 && session.connected }
@@ -261,47 +386,49 @@ final class MovesTests: XCTestCase {
         XCTAssertEqual(supervisor.after(.refused, at: 600), .giveUp(.refused))
     }
 
-    func testAnotherAddressIsAMoveAndIsToldOnce() async {
-        let computer = Computer()
-        var moves = computer.moves()
-        func moved() async -> Bool {
-            await moves.during(Self.look * 5) {
-                try? await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000))
-                return false
-            }
-        }
-        var told = await moved()
-        XCTAssertFalse(told)
-        // Between two waits, too: run() looks at no address while it dials.
+    func testOnlyAMoveAfterTheDialBeganLeavesALinkBehind() {
+        let computer = Computer(), moves = computer.moves()
+        moves.look()
+        XCTAssertFalse(moves.leftBehind)
+        let next = moves.next
         computer.address = "198.51.100.7"
-        told = await moved()
-        XCTAssertTrue(told)
-        told = await moved()
-        XCTAssertFalse(told)
+        moves.look()
+        XCTAssertTrue(moves.leftBehind && next.isOpen)
+        XCTAssertFalse(moves.next.isOpen, "told once")
+        moves.dialling()
+        XCTAssertFalse(moves.leftBehind)
+        // One the dial is the first to see is one before it.
         computer.address = nil
-        moves.settle()
-        told = await moved()
-        XCTAssertFalse(told)
+        moves.dialling()
+        XCTAssertFalse(moves.leftBehind)
     }
 
-    func testWhateverEndsTheWaitASleepIsTold() async {
-        let computer = Computer()
-        var moves = computer.moves(every: 30)
-        var told = await moves.during(60) { _ in computer.sleeps(Moves.sleptSeconds); return true }
-        XCTAssertFalse(told, "20 s is not a sleep yet")
-        told = await moves.during(60) { _ in computer.sleeps(Moves.sleptSeconds + 1); return true }
-        XCTAssertTrue(told)
-        told = await moves.during(0.01) { _ in computer.sleeps(3600); return false }
-        XCTAssertTrue(told)
+    func testTwoLooksFarApartHadASleepBetween() {
+        let computer = Computer(), moves = computer.moves()
+        computer.sleeps(Moves.sleptSeconds)
+        moves.look()
+        XCTAssertFalse(moves.leftBehind, "20 s is not a sleep yet")
+        computer.sleeps(Moves.sleptSeconds + 1)
+        moves.look()
+        XCTAssertTrue(moves.leftBehind)
     }
 
     func testALongDialIsNotASleep() async throws {
-        let computer = Computer()
-        // Every look at the clock is five seconds on.
-        var moves = Moves(every: Self.look, clock: { computer.sleeps(5); return computer.time }, look: { OwnAddresses() })
-        try await moves.dialling { try await eventually { computer.time > Moves.sleptSeconds * 5 } }
-        let told = await moves.during(Self.look) { _ in true }
-        XCTAssertFalse(told)
+        let computer = Computer(), hub = Hub(), dial = AsyncGate()
+        hub.dial = dial
+        let session = session(hub)
+        // Every look is five seconds after the last one.
+        let moves = Moves(every: Self.look, clock: { computer.sleeps(5); return computer.time }, look: { OwnAddresses() })
+        let runner = Task { try await session.run(watching: moves) }
+        try await eventually { hub.tries == 1 }
+        let began = computer.time
+        try await eventually { computer.time > began + Moves.sleptSeconds * 3 }
+        dial.open()
+        try await eventually { session.connected }
+        try await pause(5)
+        XCTAssertEqual(hub.built.count, 1)
+        await session.close()
+        try await runner.value
     }
 
     func testALinkTheComputerSleptThroughTheDialOfIsReplacedOnce() async throws {
@@ -333,6 +460,39 @@ final class MovesTests: XCTestCase {
         try await end(session, runner, computer)
     }
 
+    func testADialThatEndsTheSessionEndsItAfterAMoveToo() async throws {
+        let computer = Computer(), hub = Hub(), dial = AsyncGate()
+        hub.dial = dial
+        hub.hasAnotherKey = true
+        let session = session(hub)
+        let runner = Task { try await session.run(watching: computer.moves()) }
+        try await eventually { hub.tries == 1 }
+        computer.address = "198.51.100.7"
+        let looks = computer.looks
+        try await eventually { computer.looks >= looks + 3 }
+        dial.open()
+        do {
+            try await runner.value
+            XCTFail("run() went on")
+        } catch let error as ThalovantConnectionError { XCTAssertEqual(error.kind, .keyChanged) }
+        XCTAssertEqual(hub.tries, 1)
+        await session.close()
+    }
+
+    func testAMoveStartsTheLadderOfWarmAfreshToo() async throws {
+        let time = Computer(), computer = Computer(), hub = Hub()
+        hub.unreachable = true
+        let session = HubSession(
+            connect: { try await hub.connect() }, policy: Self.slow(), clock: { time.time }, warm: false)
+        let runner = Task { try await session.run(watching: computer.moves()) }
+        try await eventually { session.retryAt == 30 }
+        time.sleeps(1000)
+        computer.address = "198.51.100.7"
+        try await eventually { session.retryAt > 1000 }
+        XCTAssertEqual(session.retryAt, 1030, "one failure since the move")
+        try await end(session, runner, computer)
+    }
+
     /// Its refusals are over: one much later is not judged by their clock.
     func testALinkAnotherCallMadeEndsTheRefusals() async throws {
         let time = Computer(), computer = Computer(), hub = Hub()
@@ -340,18 +500,14 @@ final class MovesTests: XCTestCase {
         let session = HubSession(
             connect: { try await hub.connect() }, policy: Self.slow(), clock: { time.time }, warm: false)
         let runner = Task { try await session.run(watching: computer.moves()) }
-        try await eventually { hub.tries == 1 }
-        try await pause(5)
+        try await eventually { hub.failures == 1 }
         hub.refuses = false
         try await session.emit("hello")
-        let looks = computer.looks
-        try await eventually { computer.looks > looks + 5 }
 
         time.sleeps(3600)
         hub.refuses = true
         hub.built[0].drop()
-        try await eventually { hub.tries == 3 }
-        try await pause(5)
+        try await eventually { hub.failures == 2 }
         hub.refuses = false
         computer.address = "198.51.100.7"
         try await eventually { session.connected }
@@ -373,6 +529,24 @@ final class MovesTests: XCTestCase {
         try await client.emit("hello")
         XCTAssertEqual(hub.attempts, 1)
         await client.close()
+    }
+
+    func testAnEventThatCannotBeEncodedLeavesTheLinkUp() async throws {
+        let hub = MemoryHub(), store = MemoryNoiseStore()
+        let session = HubSession(connect: {
+            let transport = try hub.transport(store: store)
+            let client = ThalovantClient(identity: transport.identity, transport: transport)
+            try await client.connect()
+            return client
+        }, policy: Self.slow(), warm: false)
+        do {
+            try await session.emit("event", data: ["value": .number(.nan)])
+            XCTFail("sent")
+        } catch is ThalovantConnectionError {}
+        XCTAssertTrue(session.connected)
+        try await session.emit("hello")
+        XCTAssertEqual(hub.attempts, 1)
+        await session.close()
     }
 
     func testAReplyDoesNotBringBackAClientTheSessionLeft() async throws {

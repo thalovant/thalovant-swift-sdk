@@ -63,18 +63,25 @@ struct OwnAddresses: Equatable, Sendable {
     }
 }
 
-/// Watches for a sleep and for another network, for one `HubSession.run()`.
-struct Moves: Sendable {
+/// Looks for a sleep and for another network, for one `HubSession.run()`.
+///
+/// A move leaves a link behind when it is seen after that link's dial began,
+/// whichever call dialled: so every dial says that it begins.
+final class Moves: @unchecked Sendable {
     /// How often to look, in seconds.
     static let lookSeconds: TimeInterval = 2
-    /// A look that took this long by the clock on the wall was a sleep.
+    /// Two looks this far apart by the clock on the wall had a sleep between.
     static let sleptSeconds: TimeInterval = 20
 
     private let every: TimeInterval
     private let clock: @Sendable () -> TimeInterval
-    private let look: @Sendable () -> OwnAddresses
+    private let address: @Sendable () -> OwnAddresses
+    private let lock = NSLock()
     private var here: OwnAddresses
-    private var sleptDialling = false
+    private var lookedAt: TimeInterval
+    private var seen = 0
+    private var dialledAfter = 0
+    private var gate = AsyncGate()
 
     init(
         every: TimeInterval = Moves.lookSeconds,
@@ -83,60 +90,51 @@ struct Moves: Sendable {
     ) {
         self.every = every
         self.clock = clock
-        self.look = look
+        address = look
         here = look()
+        lookedAt = clock()
     }
 
-    /// From here on, a move is one away from the network of this moment.
-    mutating func settle() { here = look() }
+    /// Whether the computer has moved since the last dial began.
+    var leftBehind: Bool { lock.locked { seen != dialledAfter } }
+    /// Opens at the next move.
+    var next: AsyncGate { lock.locked { gate } }
 
-    /// Runs `dial`; a sleep meanwhile is told by the next `during`. Timed look
-    /// by look: a dial that takes long is not a sleep.
-    mutating func dialling(_ dial: () async throws -> Void) async throws {
-        let (clock, every, started) = (self.clock, self.every, self.clock())
-        let looking = Task { () -> Bool in
-            var since = started
-            while true {
-                let ended = (try? await Task.sleep(nanoseconds: UInt64(every * 1_000_000_000))) == nil
-                let now = clock()
-                if now - since > Self.sleptSeconds { return true }
-                if ended { return false }
-                since = now
+    /// Looks now. After a sleep every timer is due at once, so this is also for
+    /// the end of any wait. Timed by the clock on the wall: the other one may
+    /// stop during a sleep.
+    func look() { look(dialling: false) }
+    /// A dial begins: only a move from here on leaves its link behind.
+    func dialling() { look(dialling: true) }
+
+    private func look(dialling: Bool) {
+        let moved = lock.locked { () -> AsyncGate? in
+            let (place, now) = (address(), clock())
+            defer {
+                (here, lookedAt) = (place, now)
+                if dialling { dialledAfter = seen }
             }
+            guard place != here || now - lookedAt > Self.sleptSeconds else { return nil }
+            seen += 1
+            defer { gate = AsyncGate() }
+            return gate
         }
-        let outcome: Result<Void, Error>
-        do { outcome = .success(try await dial()) } catch { outcome = .failure(error) }
-        looking.cancel()
-        sleptDialling = await looking.value
-        try outcome.get()
+        moved?.open()
     }
 
-    /// Waits until `wait` says it is over, for `limit` at most, or for a move;
-    /// whether the computer moved. `wait` is called again for every look, with
-    /// the seconds it may take.
-    ///
-    /// After a sleep every timer is due at once, so whatever ends a look, its
-    /// length is asked for. By the clock on the wall: the other one may stop
-    /// during a sleep.
-    mutating func during(
-        _ limit: TimeInterval, _ wait: @Sendable (TimeInterval) async -> Bool
-    ) async -> Bool {
-        if sleptDialling {
-            sleptDialling = false
-            return true
-        }
-        let end = questionClock() + limit
-        while true {
-            let since = clock()
-            let now = look()
-            if now != here {
-                here = now
-                return true
-            }
-            let left = max(0, end - questionClock())
-            let over = await wait(min(left, every))
-            if clock() - since > Self.sleptSeconds { return true }
-            if over || left <= every || Task.isCancelled { return false }
-        }
+    /// Looks at every interval, until cancelled: during a dial too. A dial is
+    /// not timed as a whole, or a long one would pass for a sleep.
+    func keepLooking() async {
+        while (try? await Task.sleep(nanoseconds: UInt64(every * 1_000_000_000))) != nil { look() }
     }
+}
+
+/// The looks under way on one session. It has a lock of its own, and calls
+/// nothing that dials: a transport tells it of a dial while holding its own.
+final class MovesUnderWay: @unchecked Sendable {
+    private let lock = NSLock()
+    private var all: [Moves] = []
+    func add(_ moves: Moves) { lock.locked { all.append(moves) } }
+    func remove(_ moves: Moves) { lock.locked { all.removeAll { $0 === moves } } }
+    func dialling() { for moves in lock.locked({ all }) { moves.dialling() } }
 }
