@@ -66,13 +66,20 @@ extension ThalovantClient: ThalovantReplying {
         data: JSONObject = [:],
         context: JSONObject = [:]
     ) async throws {
+        try await reply(to: event, type: type, data: data, context: context, dials: true)
+    }
+
+    /// `reply`; with `dials` false, only on the link that is up.
+    func reply(
+        to event: ThalovantEvent, type: String, data: JSONObject, context: JSONObject, dials: Bool
+    ) async throws {
         let name = type.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else {
             throw ThalovantRuntimeError("A reply needs a non-empty message type.")
         }
         var base = event.context
         for (key, value) in context { base[key] = value }
-        try await emit(name, data: data, context: replyContext(base))
+        try await emit(name, data: data, context: replyContext(base), dials: dials)
     }
 }
 

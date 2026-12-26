@@ -3,9 +3,10 @@
 | Fact | Value |
 | :--- | :--- |
 | Package | ThalovantSDK (Swift Package Manager) |
-| Version | 0.13.10 (VERSION) |
+| Version | 0.14.0 (VERSION) |
 | Public surface | ThalovantClient, ThalovantControlPlane (Sources/ThalovantSDK) |
-| Parity | consumer of the Python reference; newest acknowledged digests `3d1da709c8ed` (Python main) and `afabee10879a` (thalovant-python-sdk #134) in `contracts/sdk-parity.json` |
+| Sleep, new network | `HubSession.run()` replaces its link: measured about 2 to 3 s after a new network, about one second after a sleep of more than 20 s (`Moves.swift`); not while the app is suspended |
+| Parity | consumer of the Python reference; newest acknowledged digests `6b71813d4c50` (thalovant-python-sdk #135) and `ebc9e9832711` (follows a sleep and a new network) in `contracts/sdk-parity.json` |
 | Chat apps (`/v1/bridges`) | not covered (`chat-apps` not applicable); see the Python, Node, Go or Rust SDK or the MCP server |
 | Release | merge to `main` with release-relevant changes -> `auto-release.yml` |
 | Sign-in | `interactiveLogin()` (browser when the machine has one, else device login), `browserLogin()` (PKCE on `http://127.0.0.1:<port>/callback`), `loginWithBrowser()` (device login, unchanged), `NativeSignIn` (apps) |

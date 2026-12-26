@@ -1,5 +1,17 @@
 # Suggestions: thalovant-swift-sdk
 
+## Ping the hub, as the other SDKs do
+
+- **Problem:** `HiveMindWSSTransport` (`Transport.swift`) sends no WebSocket ping. A link that dies without a word looks connected until the system gives the socket up, which can take many minutes. `HubSession.run()` now covers a sleep and a new network, not a router that restarts.
+- **Proposal:** `URLSessionWebSocketTask.sendPing` every 30 seconds while a link is up, and end the link when no pong comes. Check it on Linux, where FoundationNetworking's version has had faults.
+- **Impact:** medium. It closes the last silent dead link in this SDK.
+
+## Let an app tell the session that the network changed
+
+- **Problem:** `HubSession.run()` finds a new network by looking every 2 seconds (`Moves.swift`). An app on Apple platforms can hear of it at once from `NWPathMonitor`, but has no way to pass it on: `LinkSupervisor.moved()` only serves a program that drives its own link.
+- **Proposal:** a public `HubSession.moved()` that ends the look under way, in the same round in every SDK.
+- **Impact:** low. Up to 2 seconds sooner, and an app could then do without the look.
+
 ## Decide whether this SDK should manage chat apps
 
 - **Problem:** chat apps (`/v1/bridges`) are not covered here; they are recorded as not applicable.

@@ -536,6 +536,9 @@ public struct ThalovantConnectionError: Error, CustomStringConvertible, Localize
     public let otherKeyFolder: String?
     /// A send that failed before any of it was written; see `QuestionWait`.
     var notSent = false
+    /// A send of a message that cannot be encoded: nothing was written, and
+    /// the link has nothing to do with it.
+    var unsendable = false
 
     public init(_ message: String, kind: Kind = .other) {
         self.message = message

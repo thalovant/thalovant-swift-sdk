@@ -166,10 +166,19 @@ public final class ThalovantClient: @unchecked Sendable {
     /// Notes a fire-and-forget utterance, pruning as it goes: a client that only
     /// ever sends and never asks would otherwise keep one entry per send for as
     /// long as it lives.
-    private func recordUntrackedSend() {
+    private func recordUntrackedSend() -> Date {
         correlationLock.locked {
-            untrackedSends.append(Date())
+            let sent = Date()
+            untrackedSends.append(sent)
             pruneUntrackedSends()
+            return sent
+        }
+    }
+
+    /// Takes one record back: its message cannot be encoded, so none of it went out.
+    private func forgetUntrackedSend(_ sent: Date) {
+        correlationLock.locked {
+            if let index = untrackedSends.firstIndex(of: sent) { untrackedSends.remove(at: index) }
         }
     }
 
@@ -460,8 +469,17 @@ public final class ThalovantClient: @unchecked Sendable {
     /// once, unless the hub had refused by then. Cancelling the task throws
     /// `CancellationError`; an event already being written still goes out.
     public func emit(_ eventType: String, data: JSONObject = [:], context: JSONObject = [:]) async throws {
+        try await emit(eventType, data: data, context: context, dials: true)
+    }
+
+    /// `emit`; with `dials` false, only on the link that is up, for a
+    /// `HubSession` that may have left this client meanwhile.
+    func emit(_ eventType: String, data: JSONObject, context: JSONObject, dials: Bool) async throws {
+        guard dials || transport.connected else {
+            throw ThalovantConnectionError("The hub link ended before the message was sent.")
+        }
         guard eventType == ThalovantEvents.recognizerLoopUtterance else {
-            try await connect()
+            if dials { try await connect() }
             try await publish {
                 try await transport.emitBus(
                     type: eventType, data: data, context: contextWithIdentityMetadata(context), onLink: $0)
@@ -481,11 +499,16 @@ public final class ThalovantClient: @unchecked Sendable {
         // the hub already holds the frame, and the hub refuses what it holds. A
         // record that need not have been there costs one ask its deadline; a
         // missing one ends a question the hub never refused.
-        try await connect()
-        recordUntrackedSend()
-        try await publish {
-            try await transport.emitBus(
-                type: eventType, data: data, context: contextWithIdentityMetadata(context), onLink: $0)
+        if dials { try await connect() }
+        let sent = recordUntrackedSend()
+        do {
+            try await publish {
+                try await transport.emitBus(
+                    type: eventType, data: data, context: contextWithIdentityMetadata(context), onLink: $0)
+            }
+        } catch let failure as ThalovantConnectionError where failure.unsendable {
+            forgetUntrackedSend(sent)
+            throw failure
         }
     }
 

@@ -471,6 +471,8 @@ protocol HiveMindBusTransport: AnyObject, Sendable {
     var handshakeComplete: Bool { get }
     var connectionInfo: ThalovantConnectionInfo { get }
     var supportsHiveMessages: Bool { get }
+    /// Calls `hook` as each dial from now on begins; it must not call back.
+    func onDial(_ hook: @escaping @Sendable () -> Void)
     func addMessageHandler(_ handler: @escaping (HiveMessage) -> Void) -> UUID
     func removeMessageHandler(_ id: UUID)
     func sendHiveFrame(_ message: HiveMessage) async throws
@@ -489,6 +491,7 @@ protocol HiveMindBusTransport: AnyObject, Sendable {
 }
 
 extension HiveMindBusTransport {
+    func onDial(_ hook: @escaping @Sendable () -> Void) {}
     var lifetime: LinkLifetime? { nil }
     var connected: Bool { false }
     var handshakeComplete: Bool { connected }
@@ -540,6 +543,7 @@ public final class HiveMindWSSTransport: NSObject, HiveMindBusTransport, @unchec
     private var handshakeGate = AsyncGate()
     private var busHandlers: [UUID: (JSONObject) -> Void] = [:]
     private var messageHandlers: [UUID: (HiveMessage) -> Void] = [:]
+    private var dialHook: (@Sendable () -> Void)?
     /// The current (or last) connection attempt.
     private var currentLifetime: LinkLifetime?
     /// The socket that carried the last connection to end, and its lifetime:
@@ -660,6 +664,8 @@ public final class HiveMindWSSTransport: NSObject, HiveMindBusTransport, @unchec
 
     // MARK: Lifecycle
 
+    func onDial(_ hook: @escaping @Sendable () -> Void) { lock.locked { dialHook = hook } }
+
     /// Connects and authenticates.
     ///
     /// A KK attempt that fails -- its answer does not authenticate, or the hub
@@ -691,6 +697,7 @@ public final class HiveMindWSSTransport: NSObject, HiveMindBusTransport, @unchec
         let setup = lock.locked { () -> (any HiveSocket, AsyncGate, AsyncGate, LinkLifetime, Bool)? in
             if connectedFlag && handshakeCompleteFlag { return nil }
             if let socket, let attempt = currentLifetime { return (socket, openGate, handshakeGate, attempt, false) }
+            dialHook?()
             negotiator = NoiseNegotiator(identity: identity, store: noiseStore, derive: derivePSK, preferXX: preferXX)
             writer = NoiseSocketWriter()
             openGate = AsyncGate(); handshakeGate = AsyncGate()
@@ -812,12 +819,19 @@ public final class HiveMindWSSTransport: NSObject, HiveMindBusTransport, @unchec
             let saved = applicationWriteBarrier; applicationWriteBarrier = nil; return saved
         }
         #endif
+        // Here, not in its turn: there, a message that cannot be encoded would
+        // count as a broken socket and end the link.
+        let bytes: Data
+        do { bytes = try JSONEncoder().encode(message) } catch {
+            var failure = noiseError("The message cannot be encoded: \(safeTransportErrorMessage(error))")
+            failure.unsendable = true
+            throw failure
+        }
         let place = SendPlace.current
         place?.wait()
         do {
             try await writer.send(place: place, frames: {
-                let bytes = try JSONEncoder().encode(message)
-                return try connection.encrypt(bytes).map { .data($0) }
+                try connection.encrypt(bytes).map { .data($0) }
             }, write: { frame in
                 #if DEBUG
                 try await barrier?()
