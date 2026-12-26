@@ -725,6 +725,7 @@ final class MemorySocket: HiveSocket, @unchecked Sendable {
     private var hold: AsyncGate?
     private var holding = false
     private var failing = false
+    private var silent = false
 
     init(hub: MemoryHub, transport: HiveMindWSSTransport) {
         self.hub = hub
@@ -753,18 +754,23 @@ final class MemorySocket: HiveSocket, @unchecked Sendable {
             try await gate.wait(timeout: nil, timeoutError: nil)
             lock.locked { holding = false }
         }
+        if lock.locked({ silent }) { return }
         hubBox.put(message)
     }
 
     /// Holds the next frame written until `gate` opens.
     func holdNextSend(_ gate: AsyncGate) { lock.locked { hold = gate } }
+    /// The network under the socket is gone and nobody says so: it stays open
+    /// and carries nothing any more, the client's close included.
+    func goSilent() { lock.locked { silent = true } }
     /// Fails the next write, as one on a socket the hub is closing can.
     func failNextSend() { lock.locked { failing = true } }
     /// Whether a frame is being held mid-write.
     var sendHeld: Bool { lock.locked { holding } }
     func cancel(with closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
+        let heard = !lock.locked { silent }
         Task {
-            hubBox.close(ThalovantConnectionError("The client closed the socket."))
+            if heard { hubBox.close(ThalovantConnectionError("The client closed the socket.")) }
             clientBox.close(ThalovantConnectionError("The socket is closed."))
         }
     }

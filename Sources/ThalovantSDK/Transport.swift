@@ -815,9 +815,11 @@ public final class HiveMindWSSTransport: NSObject, HiveMindBusTransport, @unchec
         let place = SendPlace.current
         place?.wait()
         do {
+            // Here, not in its turn: there, a message that cannot be encoded
+            // would count as a broken socket and end the link.
+            let bytes = try JSONEncoder().encode(message)
             try await writer.send(place: place, frames: {
-                let bytes = try JSONEncoder().encode(message)
-                return try connection.encrypt(bytes).map { .data($0) }
+                try connection.encrypt(bytes).map { .data($0) }
             }, write: { frame in
                 #if DEBUG
                 try await barrier?()

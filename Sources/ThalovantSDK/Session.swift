@@ -163,6 +163,11 @@ public struct LinkSupervisor: Sendable {
     wait = policy.nextWait(wait)
     return .retry(after: step)
   }
+
+  /// The computer slept or changed network: the ladder counted failures of
+  /// another one, and starts at its first step again. The refusal clock goes
+  /// on, for a refusal is the hub's own word.
+  public mutating func moved() { wait = policy.retrySeconds }
 }
 
 public func alive(_ client: ThalovantClient?) -> Bool {
@@ -185,6 +190,13 @@ public func alive(_ client: ThalovantClient?) -> Bool {
 /// and so does a hub that refuses this client's own key (a `.refused` whose
 /// `clientKeyRejected` is set). A close after the hub has sent a frame that
 /// decrypted is a drop, whenever it comes: the hub had accepted the key.
+///
+/// When the computer or phone has slept or changed network, `run()` replaces a
+/// held link, which nothing else would say is dead, once no `ask` or `emit` is
+/// under way; with no link, it dials at once and starts the ladder
+/// afresh. It looks every two seconds, and only while it runs: a suspended app
+/// notices when it runs again.
+///
 /// Subscriptions made with `on` follow every client the session builds.
 public final class HubSession: @unchecked Sendable {
   public let policy: HubSessionPolicy
@@ -499,7 +511,9 @@ public final class HubSession: @unchecked Sendable {
   /// that cannot work will not start working by being retried. A link
   /// `connect()` already opened is the one `run()` keeps; it does not dial
   /// again.
-  public func run() async throws {
+  public func run() async throws { try await run(watching: Moves()) }
+  func run(watching watched: Moves) async throws {
+    var moves = watched
     var supervisor = LinkSupervisor(policy: policy)
     while true {
       try Task.checkCancellation()
@@ -507,18 +521,24 @@ public final class HubSession: @unchecked Sendable {
       let decision: LinkDecision
       var failure: Error?
       if let live = lock.locked({ client }), alive(live) {
-        await waitWhileUp(live)
+        let moved = await moves.during(policy.probeSeconds) { await self.waitWhileUp(live, for: $0) }
         guard !isClosed else { return }
         try Task.checkCancellation()
-        if alive(live) { continue }
+        // Another call may have made it; one the hub held is up all the same.
+        if live.transport.lifetime?.held ?? true { _ = supervisor.after(.up, at: clock()) }
+        if alive(live) {
+          if moved { await leave(live) }
+          continue
+        }
         debugLog?("hub link: dropped")
         try await acquire()
         if lock.locked({ client === live }) { await drop() }
         release()
         decision = supervisor.after(.dropped, at: clock())
       } else {
+        moves.settle()
         do {
-          try await connect()
+          try await moves.dialling { try await self.connect() }
           _ = supervisor.after(.up, at: clock())
           continue
         } catch is CancellationError {
@@ -552,20 +572,48 @@ public final class HubSession: @unchecked Sendable {
       case .retry(let pause):
         guard pause > 0 else { continue }
         debugLog?("hub link: next attempt in \(wholeSeconds(pause))s")
-        try? await closedGate.wait(timeout: pause, timeoutError: nil)
+        let moved = await moves.during(pause) { seconds in
+          try? await self.closedGate.wait(timeout: seconds, timeoutError: nil)
+          // A link another call made meanwhile is one to watch.
+          return self.isClosed || self.lock.locked { self.up } && self.connected
+        }
+        guard moved else { continue }
+        supervisor.moved()
+        if let made = lock.locked({ client }), alive(made) { await leave(made) }
       }
     }
   }
-  /// Until the link ends, the probe interval passes, or the session closes.
-  private func waitWhileUp(_ live: ThalovantClient) async {
+  /// Until the link ends, `seconds` pass, or the session closes; whether it
+  /// was one of the ends.
+  private func waitWhileUp(_ live: ThalovantClient, for seconds: TimeInterval) async -> Bool {
     let ended = live.transport.lifetime?.ended
     let closedGate = self.closedGate
-    let probe = policy.probeSeconds
     await withTaskGroup(of: Void.self) { group in
       if let ended {
-        group.addTask { try? await ended.wait(timeout: probe, timeoutError: nil) }
+        group.addTask { try? await ended.wait(timeout: seconds, timeoutError: nil) }
       }
-      group.addTask { try? await closedGate.wait(timeout: probe, timeoutError: nil) }
+      group.addTask { try? await closedGate.wait(timeout: seconds, timeoutError: nil) }
+      _ = await group.next()
+      group.cancelAll()
+    }
+    return isClosed || ended?.isOpen == true || !alive(live)
+  }
+  /// Drops `behind`, whose link the computer moved away from, once the calls
+  /// under way on it are over; not when that link was replaced meanwhile, and
+  /// not once the session closes, which sees to it itself.
+  private func leave(_ behind: ThalovantClient) async {
+    let link = behind.transport.lifetime
+    let closedGate = self.closedGate
+    await withTaskGroup(of: Void.self) { group in
+      group.addTask {
+        guard (try? await self.acquire()) != nil else { return }
+        defer { self.release() }
+        guard !self.isClosed, self.lock.locked({ self.client === behind }), behind.transport.lifetime === link
+        else { return }
+        self.debugLog?("hub link: replaced, the computer slept or changed network")
+        await self.drop()
+      }
+      group.addTask { try? await closedGate.wait(timeout: nil, timeoutError: nil) }
       _ = await group.next()
       group.cancelAll()
     }
@@ -682,8 +730,10 @@ public final class HubSession: @unchecked Sendable {
   public func reply(
     to event: ThalovantEvent, type: String, data: JSONObject = [:], context: JSONObject = [:]
   ) async throws {
-    if let live = lock.locked({ client }), alive(live) {
-      try await live.reply(to: event, type: type, data: data, context: context)
+    if let live = lock.locked({ client }), alive(live), live.transport.connected {
+      // Dropped meanwhile, it is not the session's client any more, and must
+      // not dial again.
+      try await live.reply(to: event, type: type, data: data, context: context, dials: false)
       return
     }
     try await call(keepOnCancel: true) { try await $0.reply(to: event, type: type, data: data, context: context) }

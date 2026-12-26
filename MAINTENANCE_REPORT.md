@@ -1,5 +1,15 @@
 # Maintenance Report
 
+## 2026-12-26: a session follows a sleep and a new network (0.14.0)
+
+Why: after a sleep or a change of network the old link still looks up. The Python, Rust and Kotlin SDKs find out when their ping goes unanswered; this one sends no ping (see `SUGGESTIONS.md`). Ports thalovant-python-sdk `docs/follow-the-computer-porting.md`.
+
+Changed: `Moves.swift` (new: `Moves`, `OwnAddresses`), `Session.swift` (`run(watching:)`, `waitWhileUp`, `leave`, `LinkSupervisor.moved`), `Transport.swift` (a message is encoded before its turn), `Client.swift` and `HomeLink.swift` (`dials`), `MovesTests.swift` (new), `HomeLinkTestSupport.swift` (a socket that goes silent), the version, `README.md`, `CHANGELOG.md`, `FAQ.md`, `AUDIT.md`, `SUGGESTIONS.md`, `QUICK_FACTS.md`, `contracts/sdk-parity.json` (Python reference `526244e701c4`). `reply` already did not wait for a question; it now also refuses to dial again on a client the session has left.
+
+Verification: on Linux with Swift 6.3.2, `MovesTests` (17 tests) passes 10 times in a row. With the look switched off, 8 of its first 11 tests failed and the other 3 hold what must be true either way; with the look during a dial, the end of the refusal count, the reply's check and the earlier encoding switched off, 5 of the 6 added later fail. The full suite passes (602 tests), also with Swift 5.10.1 in the container the release uses, and so do the source hashes, the tools tests (13) and the Node interoperability run. Measured with a release build in a separate process, over a real socket to a hub on this laptop: frozen for 25 s, a new link 1.04 and 1.15 s after it woke up; after a move whose old connection stayed open and silent behind a proxy, a new link in 1.5 to 2.7 s, of which up to 2 s is the wait for the look, 0.26 s the handshake and 0.75 s the settle wait. Not tried: Apple platforms, a real sleep, a real hub, a phone.
+
+Transparency Report: AI model Claude Opus 5.6 (Claude Code). Actions: wrote the change, the tests and these notes. Oversight: task set by the owner; no line-by-line human review.
+
 ## 2026-12-25: review findings on merged pull requests (0.13.10)
 
 Before: 4 automated review comments on #60, #61 and #66 had no answer. Each was checked against `main` (5fbfcb7). Three were still true and are fixed here: the first connect of a session's question, a backslash in a password, and a test that opened a socket to port 1. The fourth (a combining mark after `@`) was fixed in 0.13.6. Found on the way: `MqttBrokerCredentials` printed the login in its `endpoint`; it no longer does. The last rules of the Python reference (thalovant-python-sdk #135, `docs/question-deadlines-porting.md`) are ported with them: one window for the session and its client, the time asked again before a message is sealed, newer proof of a link, bounded closes, redaction, printed forms and the identity's port.

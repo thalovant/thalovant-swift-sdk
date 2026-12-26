@@ -460,8 +460,17 @@ public final class ThalovantClient: @unchecked Sendable {
     /// once, unless the hub had refused by then. Cancelling the task throws
     /// `CancellationError`; an event already being written still goes out.
     public func emit(_ eventType: String, data: JSONObject = [:], context: JSONObject = [:]) async throws {
+        try await emit(eventType, data: data, context: context, dials: true)
+    }
+
+    /// `emit`; with `dials` false, only on the link that is up, for a
+    /// `HubSession` that may have left this client meanwhile.
+    func emit(_ eventType: String, data: JSONObject, context: JSONObject, dials: Bool) async throws {
+        guard dials || transport.connected else {
+            throw ThalovantConnectionError("The hub link ended before the message was sent.")
+        }
         guard eventType == ThalovantEvents.recognizerLoopUtterance else {
-            try await connect()
+            if dials { try await connect() }
             try await publish {
                 try await transport.emitBus(
                     type: eventType, data: data, context: contextWithIdentityMetadata(context), onLink: $0)
@@ -481,7 +490,7 @@ public final class ThalovantClient: @unchecked Sendable {
         // the hub already holds the frame, and the hub refuses what it holds. A
         // record that need not have been there costs one ask its deadline; a
         // missing one ends a question the hub never refused.
-        try await connect()
+        if dials { try await connect() }
         recordUntrackedSend()
         try await publish {
             try await transport.emitBus(
