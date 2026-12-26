@@ -15,8 +15,11 @@ Only if `confirmed` is true as well. `connected`, `handshakeComplete` and the ph
 **What happens to a question when the connection drops?**
 If the link was up and drops, `ThalovantClient.ask` waits up to 6 seconds (less if the caller's timeout is shorter) for it to come back and sends the question then. If the link goes after any part of the question was written, the call fails and the question is not sent again: it may already have run. Ask again only if running it twice is harmless.
 
+**How long until a dead connection is noticed?**
+About 30 seconds at most, once the last message has come in. The client pings the hub after 20 seconds without a message and gives it 10 seconds to send anything (`Sources/ThalovantSDK/Pings.swift`). A handler of yours that blocks puts this off until it returns, and nothing runs while the system keeps the app suspended.
+
 **What happens when the computer or phone sleeps or changes network?**
-`HubSession.run()` (`Sources/ThalovantSDK/Session.swift`, `Moves.swift`) replaces the connection. Measured on a laptop: about 2 to 3 seconds after a new network, and about one second after a sleep of more than 20 seconds. A VPN counts when it changes the address the computer goes out from. It waits for a question under way to end first. It looks only while it runs, so an app that iOS has suspended notices when it runs again. A `ThalovantClient` on its own, or a session you keep with `probe()`, still finds out only when the system reports the dead socket. Looking sends nothing and does not raise the iOS local network prompt. Tested in `MovesTests`.
+`HubSession.run()` (`Sources/ThalovantSDK/Session.swift`, `Moves.swift`) replaces the connection. Measured on a laptop: about 2 to 3 seconds after a new network, and about one second after a sleep of more than 20 seconds. A VPN counts when it changes the address the computer goes out from. It waits for a question under way to end first. It looks only while it runs, so an app that iOS has suspended notices when it runs again. A `ThalovantClient` on its own, or a session you keep with `probe()`, finds out by its ping, within about 30 seconds of running again. Looking sends nothing and does not raise the iOS local network prompt. Tested in `MovesTests`.
 
 **Can I manage chat apps (Telegram, Discord, Matrix, Mattermost, Twitch bridges) with this SDK?**
 No. Chat apps are managed from the console, the Python, Node, Go and Rust SDKs, or the MCP server. `contracts/sdk-parity.json` records the `chat-apps` capability as not applicable here.

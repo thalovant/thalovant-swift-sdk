@@ -37,7 +37,7 @@ Add the package to your `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/thalovant/thalovant-swift-sdk", from: "0.14.0"),
+    .package(url: "https://github.com/thalovant/thalovant-swift-sdk", from: "0.14.1"),
 ]
 ```
 
@@ -211,13 +211,16 @@ text of each is in the git history of this file.
 - Keeping a connection: `HubSession.run()` keeps one until `close()`. When the
   computer or phone has slept, or changed network, it replaces the connection
   (measured on a laptop: about one second after a sleep, 2 to 3 after a new
-  network). This SDK sends no ping, so nothing else tells it that the old one is
-  dead until the system gives the socket up, which can take many minutes. It
-  looks every 2 seconds and only while it runs, so a suspended app notices when
-  it runs again. A sleep of less than 20 seconds on the same network is not
-  noticed, nor is a VPN that leaves the addresses the computer goes out from
-  alone; one that changes them, or a renewed temporary IPv6 address, costs one new
-  connection.
+  network). It looks every 2 seconds and only while it runs, so a suspended app
+  notices when it runs again. A sleep of less than 20 seconds on the same network
+  is not noticed, nor is a VPN that leaves the addresses the computer goes out
+  from alone; one that changes them, or a renewed temporary IPv6 address, costs
+  one new connection.
+  Any connection that dies without a word, after a router restarts for example,
+  ends within about 30 seconds, and `run()` makes a new one: the client pings the
+  hub when it has heard nothing for 20 seconds, and gives it 10 seconds to send
+  anything at all. This needs no `run()`: a `ThalovantClient` on its own shows
+  the connection as down as well.
   A question under way is not cut, and `reply` does not wait for it.
 - Workspace analytics: `ThalovantControlPlane.analyticsOverview`.
 - Durable memory: `createMemoryItem`, `listMemoryItems`, `getMemorySummary`,

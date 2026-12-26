@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.1
+
+- **A connection that dies without a word now ends within about 30 seconds.** After a router restarted, or a hub lost its power, the client showed the link as up until the system gave the socket up, which can take many minutes. It now pings the hub when it has heard nothing for 20 seconds, and ends the link when nothing at all comes in the next 10. `HubSession.run()` then connects again, as after any drop. The Python SDK keeps the same times.
+  - Read first: a quiet connection now carries a ping every 20 seconds, also on a phone. A message so large that the network needs more than 10 seconds to take it can hold the ping up, and end the link.
+  - A handler of yours that blocks for long does not end the link. Until it returns, a hub that has gone silent is not noticed either.
+  - Nothing to set, and no change to any call. Tests: `PingTests`.
+
 ## 0.14.0
 
 - **`HubSession.run()` connects again as soon as the computer or phone wakes up or changes network.** The link is gone then, but nothing says so. This SDK sends no ping, so the session looked connected until the system gave the socket up, which can take many minutes. Measured on a laptop, a new link now came about 2 to 3 seconds after a new network, and about one second after a sleep. A question under way is not cut; the link is replaced after it. With no link, a wait between attempts ends at once and the waits start again at the first step.

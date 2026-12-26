@@ -1,5 +1,15 @@
 # Maintenance Report
 
+## 2026-12-26: a ping that needs an answer (0.14.1)
+
+Why: a link that died without a word, a router that restarts for example, looked up until the system gave its socket up, which can take many minutes. The owner asked for the ping `SUGGESTIONS.md` proposed, with the times of the Python SDK (`WSS_HEARTBEAT_SECONDS`).
+
+Changed: `Pings.swift` (new: `PingTimes`, `Hearing`), `Transport.swift` (`HiveSocket.ping`, `HiveMindWSSTransport.pings`, the reader tells `Hearing` when it reads and when it listens), `PingTests.swift` (new, with the in-memory hub behind a real socket), `HomeLinkTestSupport.swift` and `LinkKeepingVectorTests.swift` (their sockets take a ping), the version, `README.md`, `CHANGELOG.md`, `FAQ.md`, `AUDIT.md`, `SUGGESTIONS.md` (the entry is gone), `QUICK_FACTS.md`, `contracts/sdk-parity.json` (hashes; the Python reference stays `ebc9e9832711`).
+
+Verification: on Linux with Swift 6.3.2, `PingTests` (13 tests), most of them once in memory and once through URLSession's own WebSocket on loopback, passes 10 times in a row. Eleven parts were switched off in turn and each time a test failed; the one test nothing was switched off for is `testPingsBreakNoFrame`, as the frames are URLSession's. The full suite passes (624 tests), and so do the source hashes, the tools tests (13) and the Node interoperability run. With Swift 5.10, in the container the release uses, it builds and 83 ping, link and session tests pass, the ping ones in memory alone: its URLSession has no WebSocket. Measured with the real times in a debug build, over a real socket on this laptop: a link muted one second after its last message ended 29.0 and 29.1 s later, and `run()` had a new one less than 0.04 s after that; a quiet link stayed up for 65 s on 3 pings, and through a stop of the whole program of 45 s. Not tried: Apple platforms (CI only), a real hub, a phone.
+
+Transparency Report: AI model Claude Opus 5.6 (Claude Code). Actions: measured `sendPing` on Linux, wrote the change, the tests and these notes. Oversight: task set by the owner; no line-by-line human review.
+
 ## 2026-12-26: a session follows a sleep and a new network (0.14.0)
 
 Why: after a sleep or a change of network the old link still looks up. The Python, Rust and Kotlin SDKs find out when their ping goes unanswered; this one sends no ping (see `SUGGESTIONS.md`). Ports thalovant-python-sdk `docs/follow-the-computer-porting.md`.

@@ -571,12 +571,14 @@ final class MemoryHub: @unchecked Sendable {
     }
 
     /// A transport that dials this hub.
-    func transport(password: String? = nil, store: MemoryNoiseStore) throws -> HiveMindWSSTransport {
+    func transport(
+        password: String? = nil, store: MemoryNoiseStore, pingTimes: PingTimes = PingTimes()
+    ) throws -> HiveMindWSSTransport {
         let identity = try ThalovantIdentity(json: [
             "access_key": "hub-access", "password": .string(password ?? self.password),
             "default_master": "wss://hub.example", "site_id": "site",
         ])
-        return HiveMindWSSTransport(identity: identity, noiseStore: store, socketFactory: factory, derivePSK: cheapPSK)
+        return HiveMindWSSTransport(identity: identity, noiseStore: store, socketFactory: factory, pingTimes: pingTimes, derivePSK: cheapPSK)
     }
 
     /// The hub's side of one socket.
@@ -732,9 +734,9 @@ final class MemorySocket: HiveSocket, @unchecked Sendable {
     private var hold: AsyncGate?
     private var holding = false
     private var failing = false
-    private var silent = false
+    private var silent = false, pings = 0, ignoresPings = false
 
-    init(hub: MemoryHub, transport: HiveMindWSSTransport) {
+    init(hub: MemoryHub, transport: HiveMindWSSTransport?) {
         self.hub = hub
         self.transport = transport
     }
@@ -764,6 +766,19 @@ final class MemorySocket: HiveSocket, @unchecked Sendable {
         if lock.locked({ silent }) { return }
         hubBox.put(message)
     }
+
+    func ping(_ done: @escaping @Sendable (Error?) -> Void) {
+        let answered = lock.locked { () -> Bool in
+            pings += 1
+            return !silent && !ignoresPings
+        }
+        if answered { DispatchQueue.global().async { done(nil) } }
+    }
+    var pingCount: Int { lock.locked { pings } }
+    /// Answers no ping from now on, and carries everything else.
+    func ignorePings() { lock.locked { ignoresPings = true } }
+    /// A frame a client wrote on a real socket, for the hub behind this one.
+    func fromWire(_ message: URLSessionWebSocketTask.Message) { hubBox.put(message) }
 
     /// Holds the next frame written until `gate` opens.
     func holdNextSend(_ gate: AsyncGate) { lock.locked { hold = gate } }

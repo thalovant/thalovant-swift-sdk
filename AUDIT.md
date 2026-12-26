@@ -2,22 +2,35 @@
 
 Known issues, technical debt and review decisions, each tied to the code that shows it.
 
+## 2026-12-26 - Fixed in 0.14.1: a link that died without a word
+
+`Hearing.waitForSilence` (`Pings.swift`) pings after 20 seconds without a frame and gives the hub 10 seconds to send anything; `HiveMindWSSTransport.pings` (`Transport.swift`) then ends the link by the path of a broken socket. Tests: `PingTests`. Known limits:
+
+- While a handler blocks the reader (`Hearing.reads`), the hub is never called silent: what it sent may wait behind that handler. A hub that dies then is found up to 30 seconds after the handler returns.
+- A stop of the whole program or computer is not silence. The hub's 10 seconds are ten waits of one second; one that takes over half a second too long starts them again, with a new ping.
+- A ping goes out beside the queue of messages, but behind what the system already took of them. A message the network needs more than 10 seconds to take can end the link. The Python SDK does the same.
+- **Linux, older than this change.** `URLSessionWebSocketTask` in FoundationNetworking ends the connection on a pong it did not ask for (measured with Swift 6.3.2: a second pong to one ping, or one before any ping, gives `NSURLErrorDomain` -1005). RFC 6455 allows such a pong. No hub is known to send one.
+- **Linux, older than this change.** A frame that does not fit in the system's send buffer fails (libcurl error 43), and the link ends (measured with a peer that stopped reading, after about 2.5 MB).
+- An answer is told from silence by a count of what came in, not by its time: it can come within the clock tick of its ping (`Hearing.count`).
+- Otherwise `sendPing` works on Linux: each handler was called once, with the pong or with an error when the connection ended.
+- macOS runs `PingTests` in CI only. Swift 5.10's Linux container has no WebSocket in its URLSession, so there the tests use the in-memory hub alone.
+
 ## 2026-12-26 - A session follows a sleep and a new network
 
 `HubSession.run()` replaces its link when the computer or phone moved (`Moves.swift`; `run(watching:)`, `keepUp` and `leave` in `Session.swift`; `MovesTests`). Known limits:
 
-- Only `run()` looks. A session kept with `probe()`, or a `ThalovantClient` on its own, is left to the socket. While the system suspends the app nothing runs; the look after it resumes sees the sleep.
+- Only `run()` looks. A session kept with `probe()`, or a `ThalovantClient` on its own, is left to the ping. While the system suspends the app nothing runs; the look after it resumes sees the sleep.
 - A temporary IPv6 address that is renewed, or a VPN that changes one of the two addresses, replaces a link that may still have worked. It costs one reconnection, never a question. A `reply` being written at that very moment fails, as on any dropped link; one the socket had already taken is lost without a word, as on any dead link.
 - A VPN that leaves both addresses alone, one that carries only some networks for example, is not noticed.
-- A sleep of less than 20 seconds on the same network is left to the socket.
-- **Open.** This SDK sends no WebSocket ping (`HiveMindWSSTransport`, `Transport.swift`), so a link that dies without a move, a router that restarts for example, looks up until the system gives the socket up. The Python, Rust and Kotlin SDKs notice when their ping goes unanswered.
+- A sleep of less than 20 seconds on the same network is left to the ping.
+- **Fixed in 0.14.1.** This SDK sent no WebSocket ping, so a link that died without a move looked up until the system gave the socket up; see above.
 - The old link's close is not waited for: `HiveMindWSSTransport.disconnect` cancels the socket and returns. So nothing of it is left for `close()` to cancel, and the transport protocol is internal: no caller can bring one that hangs.
 - A link left behind reaches no handler from then on: all of them come off it before it closes (`HubSession.drop`).
 - The Apple branches of `Moves.swift` were written on Linux and compile only in the macOS CI job.
 - `reply` goes out beside an `emit` too, not only beside an `ask` (older than this change): of the two, whichever the transport takes first goes first. One caller's sends keep their order.
 - Which network a link belongs to is taken just before its dial, whichever call dials (`Moves.dialling`; `HubSession.ensure`, `HiveMindBusTransport.onDial`): only a move seen after that replaces it.
 - **Known.** What the `connect` function does before it returns a client counts as one dial, from its beginning: a move seen during it, the second try of a handshake included, replaces the new link even when its last socket was opened after that move. It costs one more connection.
-- A sleep or a new address during a dial is seen too (`Moves.keepLooking`), for no ping would find it; the link is replaced once it is up. A dial is not timed as a whole.
+- A sleep or a new address during a dial is seen too (`Moves.keepLooking`), without waiting for a ping; the link is replaced once it is up. A dial is not timed as a whole.
 - **Fixed.** A `reply` that had chosen a link just as the session left it dialled again on that old client, beside the new link. It now fails.
 - **Fixed.** A message that cannot be encoded, a number that is not finite for example, counted as a broken socket and ended the link under a question (`HiveMindWSSTransport.write`). Only that send fails now, through a session's `emit` too (`ThalovantConnectionError.unsendable`, `HubSession.call`).
 - **Fixed.** A link that a question had brought up again by itself was dropped once the question was over: `run()` had seen the old one go (older than this change).
