@@ -112,7 +112,8 @@ final class PingTests: XCTestCase {
             XCTAssertFalse(transport.connected, peer.name)
             XCTAssertFalse(link.closedHere, peer.name)
             XCTAssertFalse(link.refused, peer.name)
-            XCTAssertNil(link.closeCode, peer.name)
+            // The hub sent none. Apple's URLSession then reports ours, which refuses nobody.
+            XCTAssertTrue([nil, 1001].contains(link.closeCode), "\(String(describing: link.closeCode)), \(peer.name)")
             XCTAssertEqual(transport.lastError, "HiveMind WSS connection failed: The hub did not answer a ping.")
             do {
                 try await transport.emitBus(type: "event", data: [:], context: [:])

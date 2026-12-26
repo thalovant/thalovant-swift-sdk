@@ -13,6 +13,7 @@ Known issues, technical debt and review decisions, each tied to the code that sh
 - **Linux, older than this change.** A frame that does not fit in the system's send buffer fails (libcurl error 43), and the link ends (measured with a peer that stopped reading, after about 2.5 MB).
 - An answer is told from silence by a count of what came in, not by its time: it can come within the clock tick of its ping (`Hearing.count`).
 - Otherwise `sendPing` works on Linux: each handler was called once, with the pong or with an error when the connection ended.
+- **Apple, older than this change.** After a link ended on this side, URLSession reports the code it was closed with here, 1001, as the close of the connection, and `LinkLifetime.closeCode` keeps it. It is no refusal code, so nothing follows from it.
 - macOS runs `PingTests` in CI only. Swift 5.10's Linux container has no WebSocket in its URLSession, so there the tests use the in-memory hub alone.
 
 ## 2026-12-26 - A session follows a sleep and a new network
