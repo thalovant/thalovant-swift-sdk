@@ -399,6 +399,9 @@ protocol HiveSocket: AnyObject {
     func resume()
     func receive() async throws -> URLSessionWebSocketTask.Message
     func send(_ message: URLSessionWebSocketTask.Message) async throws
+    /// Sends a ping, between two frames of whatever is being sent. `done` is
+    /// called when its answer came, or with the error when it cannot come.
+    func ping(_ done: @escaping @Sendable (Error?) -> Void)
     func cancel(with closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?)
     /// The close code the peer sent, when it is known yet.
     var peerCloseCode: Int? { get }
@@ -430,6 +433,7 @@ final class URLSessionHiveSocket: HiveSocket, @unchecked Sendable {
     func resume() { task.resume() }
     func receive() async throws -> URLSessionWebSocketTask.Message { try await task.receive() }
     func send(_ message: URLSessionWebSocketTask.Message) async throws { try await task.send(message) }
+    func ping(_ done: @escaping @Sendable (Error?) -> Void) { task.sendPing(pongReceiveHandler: done) }
     func cancel(with closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
         task.cancel(with: closeCode, reason: reason)
     }
@@ -544,6 +548,9 @@ public final class HiveMindWSSTransport: NSObject, HiveMindBusTransport, @unchec
     private var busHandlers: [UUID: (JSONObject) -> Void] = [:]
     private var messageHandlers: [UUID: (HiveMessage) -> Void] = [:]
     private var dialHook: (@Sendable () -> Void)?
+    private let pingTimes: PingTimes
+    /// Pings the hub while the current link is up.
+    private var pinging: Task<Void, Never>?
     /// The current (or last) connection attempt.
     private var currentLifetime: LinkLifetime?
     /// The socket that carried the last connection to end, and its lifetime:
@@ -554,6 +561,7 @@ public final class HiveMindWSSTransport: NSObject, HiveMindBusTransport, @unchec
     private var retiredLifetime: LinkLifetime?
 
     var lifetime: LinkLifetime? { lock.locked { currentLifetime } }
+    var pinger: Task<Void, Never>? { lock.locked { pinging } }
 
     public convenience init(identity: ThalovantIdentity, userAgent: String = defaultThalovantUserAgent,
                             noiseStore: (any ThalovantNoiseStore)? = nil) {
@@ -565,11 +573,12 @@ public final class HiveMindWSSTransport: NSObject, HiveMindBusTransport, @unchec
     /// in-memory hub is one.
     init(identity: ThalovantIdentity, userAgent: String = defaultThalovantUserAgent,
          noiseStore: (any ThalovantNoiseStore)?, socketFactory: @escaping HiveSocketFactory,
-         derivePSK: @escaping (String, String) throws -> Data) {
+         pingTimes: PingTimes = PingTimes(), derivePSK: @escaping (String, String) throws -> Data) {
         self.identity = identity
         self.userAgent = userAgent
         self.noiseStore = noiseStore ?? ThalovantFileNoiseStore(identityScope: identity.accessKey)
         self.makeSocket = socketFactory
+        self.pingTimes = pingTimes
         self.derivePSK = derivePSK
     }
 
@@ -778,6 +787,7 @@ public final class HiveMindWSSTransport: NSObject, HiveMindBusTransport, @unchec
             let pair = (self.socket, self.session, openGate, handshakeGate, currentLifetime)
             self.socket = nil; self.session = nil
             connectedFlag = false; handshakeCompleteFlag = false
+            pinging?.cancel(); pinging = nil
             negotiator?.connection?.close(); negotiator = nil
             return pair
         }
@@ -865,11 +875,14 @@ public final class HiveMindWSSTransport: NSObject, HiveMindBusTransport, @unchec
     // MARK: Receiving
 
     private func startReceiveLoop(on socket: any HiveSocket) {
+        let hearing = Hearing()
         Task { [weak self] in
             while true {
                 guard let self else { return }
                 do {
+                    hearing.listens()
                     let frame = try await socket.receive()
+                    hearing.reads()
                     guard self.lock.locked({ self.socket === socket }) else { return }
                     switch frame {
                     case .string(let text):
@@ -894,6 +907,7 @@ public final class HiveMindWSSTransport: NSObject, HiveMindBusTransport, @unchec
                             let link = self.lock.locked { () -> LinkLifetime? in
                                 guard self.socket === socket else { return nil }
                                 self.handshakeCompleteFlag = true
+                                self.pinging = self.pings(socket, hearing)
                                 self.currentLifetime?.completeHandshake()
                                 self.handshakeGate.open()
                                 return self.currentLifetime
@@ -933,6 +947,17 @@ public final class HiveMindWSSTransport: NSObject, HiveMindBusTransport, @unchec
                     return
                 }
             }
+        }
+    }
+
+    /// Pings the hub when nothing was heard from it for a while, and ends the
+    /// link, as a socket that broke does, when nothing comes back either.
+    private func pings(_ socket: any HiveSocket, _ hearing: Hearing) -> Task<Void, Never> {
+        let times = pingTimes
+        return Task { [weak self] in
+            do { try await hearing.waitForSilence(times, ping: socket.ping) } catch { return }
+            self?.handleSocketFailure(
+                ThalovantConnectionError("The hub did not answer a ping."), on: socket, closeCode: socket.peerCloseCode)
         }
     }
 
@@ -1018,6 +1043,7 @@ public final class HiveMindWSSTransport: NSObject, HiveMindBusTransport, @unchec
             let ending = currentLifetime
             let old = (session, openGate, handshakeGate)
             self.socket = nil; session = nil; connectedFlag = false; handshakeCompleteFlag = false
+            pinging?.cancel(); pinging = nil
             lastErrorMessage = failure.message
             negotiator?.connection?.close(); negotiator = nil
             retiredSocket = socket; retiredLifetime = ending

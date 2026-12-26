@@ -471,6 +471,7 @@ private final class QuietSocket: HiveSocket {
     func resume() {}
     func receive() async throws -> URLSessionWebSocketTask.Message { throw CancellationError() }
     func send(_ message: URLSessionWebSocketTask.Message) async throws {}
+    func ping(_ done: @escaping @Sendable (Error?) -> Void) {}
     func cancel(with closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {}
     var peerCloseCode: Int? { nil }
     var upgradeStatus: Int? { nil }
