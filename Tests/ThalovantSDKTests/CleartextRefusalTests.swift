@@ -38,6 +38,24 @@ final class CleartextRefusalTests: XCTestCase {
         }
     }
 
+    // MARK: The proxy
+
+    /// A proxy would read the key of a `ws://` link that never leaves this
+    /// machine. Other links keep the system's settings.
+    func testACleartextLinkToThisMachineTakesNoProxy() throws {
+        for address in ["ws://localhost:8181/ws", "ws://LOCALHOST:8181/ws", "ws://127.0.0.1:8181", "ws://[::1]:8181"] {
+            let url = try XCTUnwrap(URL(string: address))
+            let proxies = URLSessionHiveSocket.configuration(for: url).connectionProxyDictionary
+            XCTAssertEqual(proxies?.isEmpty, true, address)
+        }
+        let system = URLSessionConfiguration.ephemeral.connectionProxyDictionary
+        for address in ["wss://localhost:8181/ws", "wss://hub.example.com/ws", "ws://hub.example.com/ws"] {
+            let url = try XCTUnwrap(URL(string: address))
+            let proxies = URLSessionHiveSocket.configuration(for: url).connectionProxyDictionary
+            XCTAssertEqual(proxies == nil, system == nil, address)
+        }
+    }
+
     // MARK: The address
 
     func testRefusesCleartextToAnotherMachineAndNamesOnlyTheHost() {

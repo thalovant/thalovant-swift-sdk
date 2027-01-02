@@ -5,6 +5,7 @@
 - **A `ws://` link to a hub on another machine is refused unless you allow it.** The access key is part of the WebSocket URL, so over `ws://` anyone on the path could read it. The connect now throws before a socket opens: "Refusing ws:// to <host>: the access key would travel unencrypted. Use wss://, or set allowCleartext: true if you trust this network."
   - Read first: an identity whose WSS endpoint is `ws://` to another machine worked before and no longer connects. Use a `wss://` endpoint, or pass `allowCleartext: true` to `ThalovantClient`, `ThalovantClient.fromIdentityFile`, `HubSession` or `HiveMindWSSTransport`.
   - `localhost`, 127.0.0.0/8 and `::1` need nothing. No name is resolved, so another name for this machine counts as remote. `wss://` is unchanged.
+  - A `ws://` link to this machine takes no proxy from the system's settings: the proxy would read the key.
   - The error is a `ThalovantConnectionError` of kind `.other` with the new `cleartextRefused` set. No public enum gains a case, so an exhaustive `switch` still compiles. `HubSession.run()` throws it at once instead of retrying, and `doctor()` gives it as the reason.
 - **New: `ThalovantControlPlane.getProfile()`**, the signed-in account (`AccountProfile`: `id`, `email`, `displayName`, `role`, and the whole answer in `raw`).
 - **New: `ThalovantControlPlane.listClients(hubId:limit:cursor:ownerId:includeSpec:)`**, the connections the account may see. It returns the API's `JSONObject` as it came, like `listHubs` and `getClient`.

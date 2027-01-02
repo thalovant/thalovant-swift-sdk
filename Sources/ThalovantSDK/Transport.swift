@@ -450,11 +450,22 @@ final class URLSessionHiveSocket: HiveSocket, @unchecked Sendable {
         await withCheckedContinuation { turn in callbacks.addOperation { turn.resume() } }
     }
 
+    /// `ws://` to this machine is allowed because the access key does not leave
+    /// it, so that link takes no proxy from the system's settings. Every other
+    /// link follows them.
+    static func configuration(for url: URL) -> URLSessionConfiguration {
+        let configuration = URLSessionConfiguration.ephemeral
+        if url.scheme?.lowercased() == "ws", HiveWire.isLoopbackHost(url.host) {
+            configuration.connectionProxyDictionary = [:]
+        }
+        return configuration
+    }
+
     /// The production factory: a session of its own per socket, whose
     /// delegate reports the socket opening and closing to the transport.
     static let factory: HiveSocketFactory = { url, transport in
         let delegate = WebSocketOpenDelegate(transport: transport)
-        let session = URLSession(configuration: .ephemeral, delegate: delegate, delegateQueue: nil)
+        let session = URLSession(configuration: configuration(for: url), delegate: delegate, delegateQueue: nil)
         let socket = URLSessionHiveSocket(task: session.webSocketTask(with: url), callbacks: session.delegateQueue)
         delegate.socket = socket
         return (socket, session)
