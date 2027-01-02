@@ -11,7 +11,8 @@ Changed:
 - `Wire.swift` (`authorizedEndpoint`, `isLoopbackHost`), `Errors.swift` (`ThalovantConnectionError.cleartextRefused`), `Transport.swift`, `Client.swift` and `Session.swift` (the option; `run()` stops on the refusal), `Question.swift` (a question does not wait for it), `Runtime.swift` (`doctor()` names it).
 - `Account.swift` (new: `AccountProfile`, `getProfile`), `Connections.swift` (`listClients`).
 - Follow-up, same day: a cleartext loopback link takes no proxy (`URLSessionHiveSocket.configuration(for:)`, `Transport.swift`). On Linux the system library may still read `http_proxy` itself; the test checks the setting, not the wire.
-- `CleartextRefusalTests.swift` (18 tests) and `AccountTests.swift` (10 tests), both new.
+- Second follow-up: the delegate follows no redirect of the upgrade request (`WebSocketOpenDelegate`, `Transport.swift`), as the account client already did.
+- `CleartextRefusalTests.swift` (19 tests) and `AccountTests.swift` (10 tests), both new.
 - `contracts/sdk-parity.json`: new hashes of the changed files; `Account.swift`, `Connections.swift` and `AccountTests.swift` added under `control`, `Wire.swift` and `CleartextRefusalTests.swift` under `runtime`, the latter under `session` too. No reference digest added: the Python SDK's own change is recorded when it is published.
 - `CHANGELOG.md`, `README.md`, `QUICK_FACTS.md`, `FAQ.md`, `AUDIT.md`, `SUGGESTIONS.md`.
 

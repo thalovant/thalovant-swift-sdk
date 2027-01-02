@@ -1222,6 +1222,18 @@ final class WebSocketOpenDelegate: NSObject, URLSessionWebSocketDelegate, @unche
         self.transport = transport
     }
 
+    /// No redirect is followed. A hub never answers with one, the access key
+    /// is in the address, and the next address could be a plain `http://` one.
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
+    }
+
     func urlSession(
         _ session: URLSession,
         webSocketTask: URLSessionWebSocketTask,

@@ -56,6 +56,26 @@ final class CleartextRefusalTests: XCTestCase {
         }
     }
 
+    // MARK: The redirect
+
+    /// The next address could be a plain `http://` one, with the key in it.
+    func testARedirectOfTheUpgradeIsNotFollowed() throws {
+        let transport = try HiveMindWSSTransport(identity: makeIdentity("wss://hub.example.com/ws"))
+        let delegate = WebSocketOpenDelegate(transport: transport)
+        let hub = try XCTUnwrap(URL(string: "https://hub.example.com/ws"))
+        let elsewhere = try XCTUnwrap(URL(string: "http://elsewhere.example.com/?authorization=key"))
+        let response = try XCTUnwrap(HTTPURLResponse(
+            url: hub, statusCode: 302, httpVersion: "HTTP/1.1", headerFields: ["Location": elsewhere.absoluteString]))
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+        var answers: [URLRequest?] = []
+        delegate.urlSession(
+            session, task: session.dataTask(with: hub), willPerformHTTPRedirection: response,
+            newRequest: URLRequest(url: elsewhere), completionHandler: { answers.append($0) })
+        XCTAssertEqual(answers.count, 1)
+        XCTAssertNil(answers.first ?? nil)
+    }
+
     // MARK: The address
 
     func testRefusesCleartextToAnotherMachineAndNamesOnlyTheHost() {
