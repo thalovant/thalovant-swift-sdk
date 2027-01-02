@@ -202,13 +202,22 @@ public final class ThalovantClient: @unchecked Sendable {
         }
     }
 
+    /// A client for `identity` over its WSS endpoint; it does not dial until
+    /// `connect()` or a call that needs the link.
+    ///
+    /// `allowCleartext` lets it dial a `ws://` hub that is not on this
+    /// machine. Without it such a hub is never dialed: the connect throws a
+    /// `ThalovantConnectionError` with `cleartextRefused` set, because the
+    /// access key travels in the URL. `wss://`, and `ws://` to `localhost`,
+    /// 127.0.0.0/8 or `::1`, never need it.
     public init(
         identity: ThalovantIdentity,
         hubProtocol: HubProtocol = .wss,
         userAgent: String = defaultThalovantUserAgent,
         replySettle: TimeInterval = 0.25,
         emptyReplyWait: TimeInterval = 5,
-        noiseStore: (any ThalovantNoiseStore)? = nil
+        noiseStore: (any ThalovantNoiseStore)? = nil,
+        allowCleartext: Bool = false
     ) throws {
         switch hubProtocol {
         case .wss:
@@ -228,7 +237,8 @@ public final class ThalovantClient: @unchecked Sendable {
             )
         }
         self.identity = identity
-        self.transport = HiveMindWSSTransport(identity: identity, userAgent: userAgent, noiseStore: noiseStore)
+        self.transport = HiveMindWSSTransport(
+            identity: identity, userAgent: userAgent, noiseStore: noiseStore, allowCleartext: allowCleartext)
         self.replySettle = replySettle
         self.emptyReplyWait = emptyReplyWait
     }
@@ -247,8 +257,13 @@ public final class ThalovantClient: @unchecked Sendable {
         self.emptyReplyWait = emptyReplyWait
     }
 
-    public static func fromIdentityFile(_ path: String, hubProtocol: HubProtocol = .wss) throws -> ThalovantClient {
-        try ThalovantClient(identity: ThalovantIdentity.fromFile(path), hubProtocol: hubProtocol)
+    /// A client for the identity file at `path`. `allowCleartext` as in
+    /// `init(identity:hubProtocol:userAgent:replySettle:emptyReplyWait:noiseStore:allowCleartext:)`.
+    public static func fromIdentityFile(
+        _ path: String, hubProtocol: HubProtocol = .wss, allowCleartext: Bool = false
+    ) throws -> ThalovantClient {
+        try ThalovantClient(
+            identity: ThalovantIdentity.fromFile(path), hubProtocol: hubProtocol, allowCleartext: allowCleartext)
     }
 
     public func connect(timeout: TimeInterval = 6) async throws {

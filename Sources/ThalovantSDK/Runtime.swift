@@ -71,8 +71,8 @@ extension ThalovantClient {
             confirmed: confirmed, connection: connection)
     }
     /// Checks the identity, the endpoint and the link, as `healthcheck` does. A
-    /// link the hub refused is a failed `connect` check with the refusal as its
-    /// detail.
+    /// link the hub refused, or a `ws://` hub the SDK will not dial, is a failed
+    /// `connect` check with the refusal as its detail.
     public func doctor(timeout: TimeInterval = 6) async throws -> ThalovantDoctorReport {
         var checks = [ThalovantDoctorCheck(name: "identity", ok: true, detail: "Client identity loaded."),
             ThalovantDoctorCheck(name: "endpoint", ok: identity.endpointFor(.wss) != nil, detail: "WSS endpoint availability.")]
@@ -80,7 +80,7 @@ extension ThalovantClient {
             let health = try await healthcheck(timeout: timeout)
             checks.append(ThalovantDoctorCheck(name: "connect", ok: health.ok, detail: "Authenticated WSS transport state."))
         } catch is CancellationError { throw CancellationError() }
-          catch let refusal as ThalovantConnectionError where refusal.kind == .refused {
+          catch let refusal as ThalovantConnectionError where refusal.kind == .refused || refusal.cleartextRefused {
             checks.append(ThalovantDoctorCheck(name: "connect", ok: false, detail: refusal.message))
         } catch { checks.append(ThalovantDoctorCheck(name: "connect", ok: false, detail: "Authenticated WSS connection failed.")) }
         return ThalovantDoctorReport(checks: checks)

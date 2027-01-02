@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.14.2 — Unreleased
+
+- **A `ws://` link to a hub on another machine is refused unless you allow it.** The access key is part of the WebSocket URL, so over `ws://` anyone on the path could read it. The connect now throws before a socket opens: "Refusing ws:// to <host>: the access key would travel unencrypted. Use wss://, or set allowCleartext: true if you trust this network."
+  - Read first: an identity whose WSS endpoint is `ws://` to another machine worked before and no longer connects. Use a `wss://` endpoint, or pass `allowCleartext: true` to `ThalovantClient`, `ThalovantClient.fromIdentityFile`, `HubSession` or `HiveMindWSSTransport`.
+  - `localhost`, 127.0.0.0/8 and `::1` need nothing. No name is resolved, so another name for this machine counts as remote. `wss://` is unchanged.
+  - The error is a `ThalovantConnectionError` of kind `.other` with the new `cleartextRefused` set. No public enum gains a case, so an exhaustive `switch` still compiles. `HubSession.run()` throws it at once instead of retrying, and `doctor()` gives it as the reason.
+- **New: `ThalovantControlPlane.getProfile()`**, the signed-in account (`AccountProfile`: `id`, `email`, `displayName`, `role`, and the whole answer in `raw`).
+- **New: `ThalovantControlPlane.listClients(hubId:limit:cursor:ownerId:includeSpec:)`**, the connections the account may see. It returns the API's `JSONObject` as it came, like `listHubs` and `getClient`.
+- Tests: `CleartextRefusalTests`, `AccountTests`. They were written on a machine that may not build: their first run is the pull request's CI.
+
 ## 0.14.1
 
 - **A connection that dies without a word now ends within about 30 seconds.** After a router restarted, or a hub lost its power, the client showed the link as up until the system gave the socket up, which can take many minutes. It now pings the hub when it has heard nothing for 20 seconds, and ends the link when nothing at all comes in the next 10. `HubSession.run()` then connects again, as after any drop. The Python SDK keeps the same times.

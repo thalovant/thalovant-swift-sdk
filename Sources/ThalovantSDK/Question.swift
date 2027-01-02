@@ -8,9 +8,10 @@ import Foundation
 // the hub has it, and a second copy would turn a light off twice or set two
 // timers. The numbers are the Python SDK's (`thalovant/_question.py`).
 
-/// Whether `error` is a link that may come back. A refusal, or another key, is not.
+/// Whether `error` is a link that may come back. A refusal, another key, or a
+/// `ws://` hub the SDK will not dial, is not.
 func questionWorthWaitingFor(_ error: Error) -> Bool {
-    if let error = error as? ThalovantConnectionError { return error.kind == .other }
+    if let error = error as? ThalovantConnectionError { return error.kind == .other && !error.cleartextRefused }
     if let error = error as? ThalovantTimeoutError { return error.kind == .other }
     return false
 }
