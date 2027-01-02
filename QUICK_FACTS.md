@@ -7,6 +7,8 @@
 | Public surface | ThalovantClient, ThalovantControlPlane (Sources/ThalovantSDK) |
 | Sleep, new network | `HubSession.run()` replaces its link: measured about 2 to 3 s after a new network, about one second after a sleep of more than 20 s (`Moves.swift`); not while the app is suspended |
 | Silent link | WebSocket ping after 20 s without a frame; the link ends when nothing comes in the next 10 s (`Pings.swift`, `HiveMindWSSTransport.pings`); not public settings |
+| Cleartext link | `ws://` refused before any dial unless the host is `localhost`, 127.0.0.0/8 or `::1`; `allowCleartext: true` on `ThalovantClient`, `fromIdentityFile`, `HubSession`, `HiveMindWSSTransport`, `HiveWire.authorizedEndpoint`; error `ThalovantConnectionError.cleartextRefused`, kind `.other` (`Wire.swift`, `Errors.swift`) |
+| Account and connections | `getProfile()` -> `AccountProfile` (`GET /v1/users/profile`, `Account.swift`); `listClients(...)` -> `JSONObject` (`GET /v1/clients`, `Connections.swift`) |
 | Parity | consumer of the Python reference; newest acknowledged digests `6b71813d4c50` (thalovant-python-sdk #135) and `ebc9e9832711` (follows a sleep and a new network) in `contracts/sdk-parity.json` |
 | Chat apps (`/v1/bridges`) | not covered (`chat-apps` not applicable); see the Python, Node, Go or Rust SDK or the MCP server |
 | Release | merge to `main` with release-relevant changes -> `auto-release.yml` |

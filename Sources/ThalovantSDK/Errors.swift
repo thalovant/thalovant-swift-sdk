@@ -534,6 +534,15 @@ public struct ThalovantConnectionError: Error, CustomStringConvertible, Localize
     /// With `clientKeyRejected`: where another program reading the same
     /// identity likely keeps its key, when there is such a folder.
     public let otherKeyFolder: String?
+    /// Whether this is the SDK itself refusing to dial: the hub's address is
+    /// `ws://` and its host is not this machine, so the access key, which
+    /// travels in the URL, would cross the network unencrypted. Nothing was
+    /// sent. Only ever true with `kind == .other` -- `Kind` cannot grow a case
+    /// without breaking an exhaustive `switch` -- but unlike the rest of
+    /// `.other`, trying again changes nothing, so `HubSession.run()` throws it
+    /// at once. The fix is a `wss://` address, or `allowCleartext: true` on
+    /// the client, session or transport when the network is trusted.
+    public let cleartextRefused: Bool
     /// A send that failed before any of it was written; see `QuestionWait`.
     var notSent = false
     /// A send of a message that cannot be encoded: nothing was written, and
@@ -546,6 +555,7 @@ public struct ThalovantConnectionError: Error, CustomStringConvertible, Localize
         self.clientKeyRejected = false
         self.keyFolder = nil
         self.otherKeyFolder = nil
+        self.cleartextRefused = false
     }
 
     private init(clientKeyRejectedMessage message: String, keyFolder: String?, otherKeyFolder: String?) {
@@ -554,6 +564,35 @@ public struct ThalovantConnectionError: Error, CustomStringConvertible, Localize
         self.clientKeyRejected = true
         self.keyFolder = keyFolder
         self.otherKeyFolder = otherKeyFolder
+        self.cleartextRefused = false
+    }
+
+    private init(cleartextRefusedMessage message: String) {
+        self.message = message
+        self.kind = .other
+        self.clientKeyRejected = false
+        self.keyFolder = nil
+        self.otherKeyFolder = nil
+        self.cleartextRefused = true
+    }
+
+    /// The SDK refusing a `ws://` address whose host is not this machine.
+    ///
+    /// The message names the host and nothing else of the address: never its
+    /// query, where the access key travels, nor a login written before the
+    /// host. An IPv6 address is shown without brackets on every platform.
+    /// Characters that would break a log line are shown as `?`.
+    static func cleartextRefused(host: String?) -> ThalovantConnectionError {
+        let shown = HiveWire.bareHost(host).prefix(253).map { character -> Character in
+            let plain = !character.isWhitespace && character.unicodeScalars.allSatisfy {
+                $0.value > 0x20 && $0.value != 0x7F && !(0x80...0x9F).contains($0.value)
+            }
+            return plain ? character : "?"
+        }
+        let named = shown.isEmpty ? "a hub with no host name" : String(shown)
+        return ThalovantConnectionError(
+            cleartextRefusedMessage: "Refusing ws:// to \(named): the access key would travel unencrypted. "
+                + "Use wss://, or set allowCleartext: true if you trust this network.")
     }
 
     /// The hub refusing this client's own key, naming the folders.

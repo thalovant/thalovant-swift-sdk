@@ -2,6 +2,32 @@
 
 Known issues, technical debt and review decisions, each tied to the code that shows it.
 
+## 2027-01-01 - Fixed: the access key went out unencrypted on `ws://`; `getProfile` and `listClients` were missing
+
+Nothing in this entry was compiled or run: it was written on a machine that may not build. The tests it names have never run.
+
+Found on `main` at `f81ce80`:
+
+- **The access key on a cleartext link.** `HiveWire.authorizedEndpoint` (`Wire.swift:86-100`) took `ws://` for any host and put the access key in the URL's query; `HiveMindWSSTransport.connectAttempt` (`Transport.swift:705`) dialed it.
+- **Two account reads missing.** The Python SDK has `get_profile` and `list_clients` (`src/thalovant/control.py:1376`, `:2931`). Nothing here read `/v1/users/profile` or listed `/v1/clients`.
+
+Fixed:
+
+- `authorizedEndpoint` refuses `ws://` off this machine before the key is added to the URL (`HiveWire.isLoopbackHost`, `Wire.swift`). `allowCleartext` opts in. The message names the host only. Tests: `CleartextRefusalTests`.
+- The refusal is kind `.other` with `cleartextRefused` set, because a new case on `ThalovantConnectionError.Kind`, `LinkOutcome` or `LinkDecision` would break an exhaustive `switch` in callers. What treats `.other` as worth retrying here now looks at the flag: `HubSession.run()` (`keepUp`, `Session.swift`) throws it at once, a question does not wait for it (`questionWorthWaitingFor`, `Question.swift`), and `doctor()` (`Runtime.swift`) names it.
+- `getProfile()` (`Account.swift`) and `listClients(...)` (`Connections.swift`). Tests: `AccountTests`.
+
+Still open:
+
+- **A caller's own retry loop** that reads kind `.other` as "try again" retries the refusal for ever, and so does a program that reports it to `LinkSupervisor` as `.failed`. Nothing is dialed, so no key goes out. Test `cleartextRefused` first.
+- **`warm()` and `probe()` stay silent.** They swallow every failure, this one too, and a program that keeps calling them repeats the refusal at the session's retry waits. `connect()` or any call says why.
+- **Two rules for "this machine".** `NativeSignIn.isLoopback` and `ThalovantControlPlane.buildRequest` accept only `127.0.0.1` of 127.0.0.0/8. They are stricter than the new rule; not touched.
+- **`::ffff:127.0.0.1` is refused**, as in the Python SDK's rule. The Go SDK takes it for loopback.
+- **No typed page for `listClients`.** The Python SDK returns the raw body and names none of its fields.
+- **An endpoint that cannot be made into a URL is quoted whole** in the error (`authorizedEndpoint`, "WSS endpoint is not a valid URL"), a login written in it included. The access key is not in it. Older than this change.
+- **A `+` in a query value is sent as it is** (`pathWithQuery`, `ControlPlane.swift`), and a server can read it as a space. It matters only for a `cursor` or an id that holds one. Older than this change, shared by every list call.
+- `localhost` is trusted by name: a machine that sends it elsewhere sends the key there.
+
 ## 2026-12-26 - Fixed in 0.14.1: a link that died without a word
 
 `Hearing.waitForSilence` (`Pings.swift`) pings after 20 seconds without a frame and gives the hub 10 seconds to send anything; `HiveMindWSSTransport.pings` (`Transport.swift`) then ends the link by the path of a broken socket. Tests: `PingTests`. Known limits:

@@ -1,5 +1,8 @@
 # FAQ: thalovant-swift-sdk
 
+**Why does connecting throw "Refusing ws:// to ..."?**
+The hub's address is `ws://` on another machine, and the access key is part of the URL: anyone between you and the hub could read it. Nothing was sent. Give the identity a `wss://` endpoint. If the hub has none and you trust the network, pass `allowCleartext: true` to `ThalovantClient`, `HubSession` or `HiveMindWSSTransport`. `localhost`, 127.0.0.0/8 and `::1` need nothing; any other name for your own machine does, because no name is resolved. To catch it, test `error.cleartextRefused` on `ThalovantConnectionError`: its `kind` is `.other`, and trying again never helps. `HubSession.run()` throws it at once. Code: `HiveWire.authorizedEndpoint` and `isLoopbackHost` (`Sources/ThalovantSDK/Wire.swift`). Tests: `CleartextRefusalTests`.
+
 **`emit` returned. Did the hub act on the message?**
 Not necessarily. Returning from `emit`, `reply`, `sendUtterance`, `sendAction`, `sendCode`, `propagate`, `escalate` or `broadcast` means the message was written and the hub holds the session. A hub can still drop or deny a message without closing, and a refusal later than 750 ms after the handshake is not seen. If you call `close()` while the call waits, it returns without the hub's confirmation. Use `ask` when the answer matters. Code: `sendConfirmed` and `LinkLifetime` (`Sources/ThalovantSDK/Transport.swift`).
 

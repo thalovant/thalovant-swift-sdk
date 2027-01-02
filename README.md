@@ -73,6 +73,21 @@ and the raw hub and client resources carry bootstrap credentials too.
 `result.asJSON()` redacts all of them; only `result.asJSON(includeSecrets:
 true)` returns the real secrets, so never log or persist that variant.
 
+## A hub on `ws://`
+
+The access key is part of the WebSocket URL, so over `ws://` anyone on the path
+can read it. The SDK refuses a `ws://` hub unless its host is `localhost`, in
+127.0.0.0/8 or `::1`. Connecting throws a `ThalovantConnectionError` with
+`cleartextRefused` set, and nothing is sent. Use `wss://`. On a network you
+trust, allow it:
+
+```swift
+let client = try ThalovantClient(identity: identity, allowCleartext: true)
+```
+
+`HubSession` and `HiveMindWSSTransport` take the same option. Names are not
+resolved: another name for your own machine counts as remote.
+
 ## A send that returns
 
 `emit`, `reply`, `sendUtterance`, `sendAction`, `sendCode`, `propagate`,
@@ -222,6 +237,10 @@ text of each is in the git history of this file.
   anything at all. This needs no `run()`: a `ThalovantClient` on its own shows
   the connection as down as well.
   A question under way is not cut, and `reply` does not wait for it.
+- The signed-in account: `ThalovantControlPlane.getProfile()`.
+- The connections of an account or a hub: `ThalovantControlPlane.listClients(hubId:)`.
+  It returns the API's JSON object as it came. Do not log it whole: a
+  connection's `spec` can carry credentials.
 - Workspace analytics: `ThalovantControlPlane.analyticsOverview`.
 - Durable memory: `createMemoryItem`, `listMemoryItems`, `getMemorySummary`,
   `deleteMemoryItem`.

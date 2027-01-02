@@ -1,4 +1,9 @@
 import Foundation
+#if canImport(Glibc)
+import Glibc
+#elseif canImport(Darwin)
+import Darwin
+#endif
 
 /// A HiveMind wire frame. Field names and null placeholders match the frames
 /// produced by the Node SDK's WSS transport byte-for-byte in structure:
@@ -83,12 +88,24 @@ public enum HiveWire {
     }
 
     /// Appends the `authorization` query parameter to a `ws://`/`wss://` endpoint.
-    public static func authorizedEndpoint(_ endpoint: String, authorization: String) throws -> URL {
+    ///
+    /// The credential is the access key in base64, and a URL's query travels
+    /// as it is written: over `ws://`, anybody on the path reads it. So a
+    /// `ws://` endpoint is refused unless its host is this machine
+    /// (`isLoopbackHost`) or `allowCleartext` is true. The refusal is a
+    /// `ThalovantConnectionError` with `cleartextRefused` set; it names the
+    /// host and nothing else of the address. `wss://` is never refused here.
+    public static func authorizedEndpoint(
+        _ endpoint: String, authorization: String, allowCleartext: Bool = false
+    ) throws -> URL {
         guard var components = URLComponents(string: endpoint),
             let scheme = components.scheme?.lowercased(),
             ["ws", "wss"].contains(scheme)
         else {
             throw ThalovantConnectionError("WSS endpoint must start with ws:// or wss://.")
+        }
+        if scheme == "ws", !allowCleartext, !isLoopbackHost(components.host) {
+            throw ThalovantConnectionError.cleartextRefused(host: components.host)
         }
         var queryItems = (components.queryItems ?? []).filter { $0.name != "authorization" }
         queryItems.append(URLQueryItem(name: "authorization", value: authorization))
@@ -97,6 +114,46 @@ public enum HiveWire {
             throw ThalovantConnectionError("WSS endpoint is not a valid URL: \(endpoint)")
         }
         return url
+    }
+
+    /// `host` without the brackets a URL puts around an IPv6 address:
+    /// Foundation hands them back on some platforms and not on others.
+    static func bareHost(_ host: String?) -> String {
+        guard let host else { return "" }
+        guard host.hasPrefix("["), host.hasSuffix("]") else { return host }
+        return String(host.dropFirst().dropLast())
+    }
+
+    /// Whether `host` is this machine: `localhost` in any letter case, an IPv4
+    /// address in 127.0.0.0/8 written as four plain decimal numbers, or the
+    /// IPv6 address `::1`, however it is spelled, with or without brackets.
+    ///
+    /// Nothing is resolved, and nothing else counts: not `localhost.`, not a
+    /// name under `.localhost`, not `127.1` or a number with a leading zero,
+    /// not `::ffff:127.0.0.1`, not an address with a zone. A spelling this
+    /// does not know is refused in cleartext, which is the safe side.
+    static func isLoopbackHost(_ host: String?) -> Bool {
+        let name = bareHost(host).lowercased()
+        if name == "localhost" { return true }
+        if name.contains(":") { return isIPv6Loopback(name) }
+        let parts = name.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 4, parts[0] == "127" else { return false }
+        return parts.allSatisfy { part in
+            let digits = Array(part.utf8)
+            guard (1...3).contains(digits.count), digits.allSatisfy({ (48...57).contains($0) }),
+                  digits.count == 1 || digits[0] != 48 else { return false }
+            return digits.reduce(0) { $0 * 10 + Int($1) - 48 } <= 255
+        }
+    }
+
+    /// Whether `name`, in lower case, is a spelling of `::1`. `inet_pton` only
+    /// reads the text: it asks no resolver.
+    private static func isIPv6Loopback(_ name: String) -> Bool {
+        guard name.utf8.allSatisfy({ "0123456789abcdef:".utf8.contains($0) }) else { return false }
+        var address = in6_addr()
+        guard inet_pton(AF_INET6, name, &address) == 1 else { return false }
+        let bytes = withUnsafeBytes(of: address) { Array($0) }
+        return bytes == [UInt8](repeating: 0, count: 15) + [1]
     }
 
     /// Application HELLO, sent encrypted after the v3 Noise handshake.

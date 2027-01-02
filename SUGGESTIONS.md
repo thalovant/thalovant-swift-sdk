@@ -1,5 +1,11 @@
 # Suggestions: thalovant-swift-sdk
 
+## A typed page for `listClients`
+
+- **Problem:** `listClients` returns a `JSONObject`, because the Python reference returns the raw body and names none of its fields. Callers pick the list and the next cursor out by hand.
+- **Proposal:** once the reference or the API contract names the fields, add a typed page beside the raw call.
+- **Impact:** low effort; waits for the reference.
+
 ## Let an app tell the session that the network changed
 
 - **Problem:** `HubSession.run()` finds a new network by looking every 2 seconds (`Moves.swift`). An app on Apple platforms can hear of it at once from `NWPathMonitor`, but has no way to pass it on: `LinkSupervisor.moved()` only serves a program that drives its own link.

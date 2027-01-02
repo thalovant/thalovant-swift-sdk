@@ -59,6 +59,32 @@ extension ThalovantControlPlane {
         try await requestObject("GET", "/v1/clients/\(encodePathComponent(clientId))")
     }
 
+    /// `GET /v1/clients`: the connections (clients of a hub) the caller may
+    /// see, one page at a time.
+    ///
+    /// The answer is the API's JSON object as it came, like `getClient`'s and
+    /// `listHubs`'s: the reference does not say which fields it holds, so this
+    /// SDK does not guess. Do not log it whole; a connection's `spec` can
+    /// carry credentials.
+    ///
+    /// `limit` is always sent. `hubId`, `cursor` and `ownerId` go out as
+    /// `hub_id`, `cursor` and `owner_id`, and only when they are not blank.
+    /// `includeSpec: false` asks the API to leave each connection's spec out.
+    public func listClients(
+        hubId: String? = nil,
+        limit: Int = 100,
+        cursor: String? = nil,
+        ownerId: String? = nil,
+        includeSpec: Bool = true
+    ) async throws -> JSONObject {
+        var params: [(String, String)] = [("limit", String(limit))]
+        appendParam(&params, "hub_id", hubId)
+        appendParam(&params, "cursor", cursor)
+        appendParam(&params, "owner_id", ownerId)
+        if !includeSpec { params.append(("include_spec", "false")) }
+        return try await requestObject("GET", pathWithQuery("/v1/clients", params))
+    }
+
     /// `DELETE /v1/clients/{clientId}`: deletes a connection.
     ///
     /// The API wants the connection's current `etag` as `If-Match`. Without

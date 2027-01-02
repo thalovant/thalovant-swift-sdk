@@ -1,5 +1,41 @@
 # Maintenance Report
 
+## 2027-01-02: a release waits for an approval
+
+Why: in the other SDKs the registry step asks the owner first. Here the tag itself is the release, so any merge that touches the library published a version with nobody asked.
+
+Changed: `.github/workflows/auto-release.yml`, job `release`, runs in the environment `release` (created the same day: approval by the owner, branch `main` only). The tests of that job run after the approval.
+
+Not run: the next release is the first test.
+
+Transparency Report: AI model Claude Opus 5.6 (Claude Code). Actions: changed the workflow, created the environment and wrote this entry, at the owner's request. Oversight: reviewed through the pull request.
+
+## 2027-01-01: no `ws://` to another machine without `allowCleartext`; `getProfile` and `listClients`
+
+Why: a security and parity review found that the WebSocket link took `ws://` for any host while the access key is part of the URL, and that the Python SDK's `get_profile` and `list_clients` had no counterpart here.
+
+Caveats: nothing was compiled or tested. This machine may not build, so the code and its tests are unproven until the pull request's CI runs, on macOS and on Linux. A `ws://` hub on another machine that connected yesterday is refused until it moves to `wss://` or the program passes `allowCleartext: true`: that is the point of the change.
+
+Changed:
+
+- `Wire.swift` (`authorizedEndpoint`, `isLoopbackHost`), `Errors.swift` (`ThalovantConnectionError.cleartextRefused`), `Transport.swift`, `Client.swift` and `Session.swift` (the option; `run()` stops on the refusal), `Question.swift` (a question does not wait for it), `Runtime.swift` (`doctor()` names it).
+- `Account.swift` (new: `AccountProfile`, `getProfile`), `Connections.swift` (`listClients`).
+- Follow-up, same day: a cleartext loopback link takes no proxy (`URLSessionHiveSocket.configuration(for:)`, `Transport.swift`). On Linux the system library may still read `http_proxy` itself; the test checks the setting, not the wire.
+- Second follow-up: the delegate follows no redirect of the upgrade request (`WebSocketOpenDelegate`, `Transport.swift`), as the account client already did.
+- `CleartextRefusalTests.swift` (19 tests) and `AccountTests.swift` (10 tests), both new.
+- `contracts/sdk-parity.json`: new hashes of the changed files; `Account.swift`, `Connections.swift` and `AccountTests.swift` added under `control`, `Wire.swift` and `CleartextRefusalTests.swift` under `runtime`, the latter under `session` too. No reference digest added: the Python SDK's own change is recorded when it is published.
+- `CHANGELOG.md`, `README.md`, `QUICK_FACTS.md`, `FAQ.md`, `AUDIT.md`, `SUGGESTIONS.md`.
+
+Not changed: the version, the dependencies.
+
+Verification:
+
+- Run: `check-sdk-parity.py --consumer thalovant-swift-sdk`, which compares hashes and says nothing of whether the tests pass.
+- Not run: `swift build`, `swift test`, the Node interoperability job, a real hub, any Apple platform. The contract wants the suites run before evidence is refreshed; here CI has to make up for it before the merge.
+- Read, not run: the existing tests and `tools/interop` reach their `ws://` hubs on `localhost` or `127.0.0.1`, so none should meet the refusal.
+
+Transparency Report: AI models Claude Fable 5.2 and Claude Opus 5.6 (Claude Code). Actions: wrote the change, the tests and these notes, at the owner's request. Oversight: reviewed through the pull request.
+
 ## 2027-01-01: the version commit is pushed by an app; main takes pull requests only
 
 Why: since 2027-01-01 every default branch of the organisation refuses a direct push (rule "pull request required", after the intruder's pushes of 2026-12-31). Auto Release pushed its version commit to `main` with the workflow token, so every release would have stopped at that push.

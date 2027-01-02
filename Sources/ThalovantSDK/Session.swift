@@ -253,10 +253,16 @@ public final class HubSession: @unchecked Sendable {
   }
   /// A session whose clients connect with `identity`. It does not dial until
   /// asked -- `connect()`, `run()` or a call -- unless `warm` is set.
+  ///
+  /// `allowCleartext` lets its clients dial a `ws://` hub that is not on this
+  /// machine. Without it such a hub is never dialed: every connect throws a
+  /// `ThalovantConnectionError` with `cleartextRefused` set, and `run()`
+  /// throws it at once instead of retrying.
   public convenience init(
     identity: ThalovantIdentity,
     userAgent: String = defaultThalovantUserAgent,
     noiseStore: (any ThalovantNoiseStore)? = nil,
+    allowCleartext: Bool = false,
     connectTimeout: TimeInterval = 6,
     policy: HubSessionPolicy? = nil,
     warm: Bool = false,
@@ -264,7 +270,8 @@ public final class HubSession: @unchecked Sendable {
   ) {
     self.init(
       connect: {
-        let client = try ThalovantClient(identity: identity, userAgent: userAgent, noiseStore: noiseStore)
+        let client = try ThalovantClient(
+          identity: identity, userAgent: userAgent, noiseStore: noiseStore, allowCleartext: allowCleartext)
         do {
           try await client.connect(timeout: connectTimeout)
         } catch {
@@ -512,8 +519,9 @@ public final class HubSession: @unchecked Sendable {
   /// type's description.
   ///
   /// Returns when the session closes. Throws the refusal once refusals have
-  /// lasted `refusalGraceSeconds`, a changed hub key at once,
-  /// `CancellationError` when its task is cancelled, and anything a connect
+  /// lasted `refusalGraceSeconds`, a changed hub key at once, a `ws://` hub
+  /// the SDK will not dial (`ThalovantConnectionError.cleartextRefused`) at
+  /// once, `CancellationError` when its task is cancelled, and anything a connect
   /// throws that is neither a connection failure nor a timeout -- an identity
   /// that cannot work will not start working by being retried. A link
   /// `connect()` already opened is the one `run()` keeps; it does not dial
@@ -565,6 +573,10 @@ public final class HubSession: @unchecked Sendable {
           continue
         } catch is CancellationError {
           throw CancellationError()
+        } catch let error as ThalovantConnectionError where error.cleartextRefused {
+          // Nothing was dialed, and no retry changes the hub's address.
+          debugLog?("hub link: not dialed (\(error.message))")
+          throw error
         } catch let error as ThalovantConnectionError where error.kind == .keyChanged {
           debugLog?("hub link: the hub's key changed (\(error.message))")
           failure = error

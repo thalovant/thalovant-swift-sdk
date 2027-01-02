@@ -450,11 +450,22 @@ final class URLSessionHiveSocket: HiveSocket, @unchecked Sendable {
         await withCheckedContinuation { turn in callbacks.addOperation { turn.resume() } }
     }
 
+    /// `ws://` to this machine is allowed because the access key does not leave
+    /// it, so that link takes no proxy from the system's settings. Every other
+    /// link follows them.
+    static func configuration(for url: URL) -> URLSessionConfiguration {
+        let configuration = URLSessionConfiguration.ephemeral
+        if url.scheme?.lowercased() == "ws", HiveWire.isLoopbackHost(url.host) {
+            configuration.connectionProxyDictionary = [:]
+        }
+        return configuration
+    }
+
     /// The production factory: a session of its own per socket, whose
     /// delegate reports the socket opening and closing to the transport.
     static let factory: HiveSocketFactory = { url, transport in
         let delegate = WebSocketOpenDelegate(transport: transport)
-        let session = URLSession(configuration: .ephemeral, delegate: delegate, delegateQueue: nil)
+        let session = URLSession(configuration: configuration(for: url), delegate: delegate, delegateQueue: nil)
         let socket = URLSessionHiveSocket(task: session.webSocketTask(with: url), callbacks: session.delegateQueue)
         delegate.socket = socket
         return (socket, session)
@@ -531,6 +542,11 @@ public final class HiveMindWSSTransport: NSObject, HiveMindBusTransport, @unchec
 
     public let identity: ThalovantIdentity
     public let userAgent: String
+    /// Whether this transport may dial a `ws://` hub that is not on this
+    /// machine. False by default: the access key travels in the URL, and over
+    /// `ws://` anybody on the path reads it. Set it only on a network you
+    /// trust; `wss://` and loopback `ws://` never need it.
+    public let allowCleartext: Bool
 
     private let lock = NSLock()
     private var socket: (any HiveSocket)?
@@ -563,19 +579,28 @@ public final class HiveMindWSSTransport: NSObject, HiveMindBusTransport, @unchec
     var lifetime: LinkLifetime? { lock.locked { currentLifetime } }
     var pinger: Task<Void, Never>? { lock.locked { pinging } }
 
+    /// A transport for `identity`'s WSS endpoint.
+    ///
+    /// `allowCleartext` lets it dial a `ws://` endpoint that is not on this
+    /// machine; without it `connect()` and `endpointURL()` refuse one with a
+    /// `ThalovantConnectionError` whose `cleartextRefused` is set, before any
+    /// socket opens.
     public convenience init(identity: ThalovantIdentity, userAgent: String = defaultThalovantUserAgent,
-                            noiseStore: (any ThalovantNoiseStore)? = nil) {
+                            noiseStore: (any ThalovantNoiseStore)? = nil, allowCleartext: Bool = false) {
         self.init(identity: identity, userAgent: userAgent, noiseStore: noiseStore,
+                  allowCleartext: allowCleartext,
                   socketFactory: URLSessionHiveSocket.factory, derivePSK: noisePSK)
     }
 
     /// A transport over sockets `socketFactory` builds; the test suite's
     /// in-memory hub is one.
     init(identity: ThalovantIdentity, userAgent: String = defaultThalovantUserAgent,
-         noiseStore: (any ThalovantNoiseStore)?, socketFactory: @escaping HiveSocketFactory,
+         noiseStore: (any ThalovantNoiseStore)?, allowCleartext: Bool = false,
+         socketFactory: @escaping HiveSocketFactory,
          pingTimes: PingTimes = PingTimes(), derivePSK: @escaping (String, String) throws -> Data) {
         self.identity = identity
         self.userAgent = userAgent
+        self.allowCleartext = allowCleartext
         self.noiseStore = noiseStore ?? ThalovantFileNoiseStore(identityScope: identity.accessKey)
         self.makeSocket = socketFactory
         self.pingTimes = pingTimes
@@ -632,11 +657,14 @@ public final class HiveMindWSSTransport: NSObject, HiveMindBusTransport, @unchec
     }
 
     /// The fully authorized WSS URL for this identity.
+    ///
+    /// Throws a `ThalovantConnectionError` with `cleartextRefused` set for a
+    /// `ws://` endpoint that is not on this machine, unless `allowCleartext`.
     public func endpointURL() throws -> URL {
         guard let endpoint = identity.endpointFor(.wss) else {
             throw ThalovantConnectionError("The identity does not include a WSS endpoint.")
         }
-        return try HiveWire.authorizedEndpoint(endpoint, authorization: authorization)
+        return try HiveWire.authorizedEndpoint(endpoint, authorization: authorization, allowCleartext: allowCleartext)
     }
 
     // MARK: Event registration
@@ -1192,6 +1220,18 @@ final class WebSocketOpenDelegate: NSObject, URLSessionWebSocketDelegate, @unche
 
     init(transport: HiveMindWSSTransport) {
         self.transport = transport
+    }
+
+    /// No redirect is followed. A hub never answers with one, the access key
+    /// is in the address, and the next address could be a plain `http://` one.
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
     }
 
     func urlSession(
