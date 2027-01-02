@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.14.2
+
+- Automated patch release of the unreleased changes on `main` since v0.14.1.
+
 ## 0.14.2 — Unreleased
 
 - **A `ws://` link to a hub on another machine is refused unless you allow it.** The access key is part of the WebSocket URL, so over `ws://` anyone on the path could read it. The connect now throws before a socket opens: "Refusing ws:// to <host>: the access key would travel unencrypted. Use wss://, or set allowCleartext: true if you trust this network."
